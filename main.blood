@@ -54,7 +54,7 @@ priv fn default_conf() -> Conf {
     Conf {
         font_pt: 13.0,
         pad_x: 18.0,
-        pad_y: 14.0,
+        pad_y: 18.0,
         cursor: vt.CursorShape.Block,
         blink: true,
         scrollback: 10000u64,
@@ -142,9 +142,9 @@ priv fn rgb(r: u8, g: u8, b: u8) -> vt.Rgb {
 priv fn palette_blood() -> vt.Palette {
     vt.Palette {
         base_ansi: [
-            rgb(0x3Au8, 0x2Cu8, 0x2Fu8), rgb(0xC0u8, 0x65u8, 0x4Fu8), rgb(0x7Du8, 0xA3u8, 0x6Bu8), rgb(0xD7u8, 0xA2u8, 0x45u8),
-            rgb(0x6Du8, 0x8Fu8, 0xB5u8), rgb(0xB0u8, 0x67u8, 0x8Fu8), rgb(0x62u8, 0xA3u8, 0x9Cu8), rgb(0xD8u8, 0xCFu8, 0xC9u8),
-            rgb(0x6Eu8, 0x62u8, 0x63u8), rgb(0xE8u8, 0x88u8, 0x7Au8), rgb(0x9Cu8, 0xC4u8, 0x89u8), rgb(0xEBu8, 0xC0u8, 0x6Bu8),
+            rgb(0x5Au8, 0x4Au8, 0x4Eu8), rgb(0xC0u8, 0x65u8, 0x4Fu8), rgb(0x7Du8, 0xA3u8, 0x6Bu8), rgb(0xD7u8, 0xA2u8, 0x45u8),
+            rgb(0x6Du8, 0x8Fu8, 0xB5u8), rgb(0xB0u8, 0x67u8, 0x8Fu8), rgb(0x62u8, 0xA3u8, 0x9Cu8), rgb(0xC9u8, 0xBFu8, 0xB9u8),
+            rgb(0x7Eu8, 0x75u8, 0x74u8), rgb(0xE8u8, 0x88u8, 0x7Au8), rgb(0x9Cu8, 0xC4u8, 0x89u8), rgb(0xEBu8, 0xC0u8, 0x6Bu8),
             rgb(0x8Fu8, 0xADu8, 0xCFu8), rgb(0xD1u8, 0x89u8, 0xB2u8), rgb(0x84u8, 0xC2u8, 0xBBu8), rgb(0xF6u8, 0xEFu8, 0xEAu8),
         ],
         base_fg: rgb(0xE9u8, 0xE1u8, 0xDCu8),
@@ -161,10 +161,10 @@ priv fn palette_blood() -> vt.Palette {
 priv fn palette_bone() -> vt.Palette {
     vt.Palette {
         base_ansi: [
-            rgb(0x24u8, 0x1Au8, 0x1Cu8), rgb(0xA8u8, 0x45u8, 0x2Au8), rgb(0x3Fu8, 0x6Bu8, 0x2Eu8), rgb(0x7Eu8, 0x5Au8, 0x0Cu8),
-            rgb(0x2Cu8, 0x5Au8, 0x8Cu8), rgb(0x7Au8, 0x2Fu8, 0x5Cu8), rgb(0x26u8, 0x68u8, 0x5Fu8), rgb(0x5Eu8, 0x53u8, 0x55u8),
-            rgb(0x7Au8, 0x6Cu8, 0x6Eu8), rgb(0x7Au8, 0x2Au8, 0x14u8), rgb(0x27u8, 0x50u8, 0x1Au8), rgb(0x5Cu8, 0x3Au8, 0x00u8),
-            rgb(0x16u8, 0x35u8, 0x5Eu8), rgb(0x4Au8, 0x18u8, 0x38u8), rgb(0x14u8, 0x42u8, 0x3Cu8), rgb(0x3Eu8, 0x31u8, 0x33u8),
+            rgb(0x2Eu8, 0x22u8, 0x25u8), rgb(0x96u8, 0x4Bu8, 0x36u8), rgb(0x3Fu8, 0x6Bu8, 0x2Eu8), rgb(0x7Eu8, 0x5Au8, 0x0Cu8),
+            rgb(0x2Cu8, 0x5Au8, 0x8Cu8), rgb(0x7Au8, 0x2Fu8, 0x5Cu8), rgb(0x26u8, 0x68u8, 0x5Fu8), rgb(0x7Eu8, 0x75u8, 0x74u8),
+            rgb(0x5Eu8, 0x53u8, 0x55u8), rgb(0x7Au8, 0x2Au8, 0x14u8), rgb(0x27u8, 0x50u8, 0x1Au8), rgb(0x5Cu8, 0x3Au8, 0x00u8),
+            rgb(0x16u8, 0x35u8, 0x5Eu8), rgb(0x4Au8, 0x18u8, 0x38u8), rgb(0x14u8, 0x42u8, 0x3Cu8), rgb(0x92u8, 0x8Cu8, 0x89u8),
         ],
         base_fg: rgb(0x24u8, 0x1Au8, 0x1Cu8),
         base_bg: rgb(0xEFu8, 0xE7u8, 0xE0u8),
@@ -601,13 +601,13 @@ priv fn shot(png: str, mode: str) -> u8 needs { ui.WindowHost, std.sys.Stdio, st
         focused: true,
         blink_on: true,
     }
-    app.term.feed_str("\x1b[1;32mbloody\x1b[0m \x1b[2m0.1\x1b[0m  \x1b[38;5;39mvt\x1b[0m + \x1b[3mpty\x1b[0m + \x1b[1;3mui\x1b[0m\r\n")
+    app.term.feed_str("\x1b[1;32mbloody\x1b[0m \x1b[2m0.1\x1b[0m  \x1b[94mvt\x1b[0m + \x1b[3mpty\x1b[0m + \x1b[1;3mui\x1b[0m\r\n")
     app.term.feed_str("\x1b[1mbold\x1b[0m \x1b[3mitalic\x1b[0m \x1b[1;3mbold italic\x1b[0m plain \x1b[2mdim\x1b[0m \x1b[4munderline\x1b[0m \x1b[9mstrike\x1b[0m\r\n")
     app.term.feed_str("\x1b[30mblack\x1b[0m \x1b[31mred\x1b[0m \x1b[32mgreen\x1b[0m \x1b[33myellow\x1b[0m \x1b[34mblue\x1b[0m \x1b[35mmagenta\x1b[0m \x1b[36mcyan\x1b[0m \x1b[37mwhite\x1b[0m\r\n")
     app.term.feed_str("\x1b[90mb.black\x1b[0m \x1b[91mb.red\x1b[0m \x1b[92mb.green\x1b[0m \x1b[93mb.yellow\x1b[0m \x1b[94mb.blue\x1b[0m \x1b[95mb.magenta\x1b[0m \x1b[96mb.cyan\x1b[0m \x1b[97mb.white\x1b[0m\r\n")
-    app.term.feed_str("\x1b[7m reverse \x1b[0m \x1b[41;97m red \x1b[0m \x1b[48;5;236m\x1b[38;2;239;231;224m 236 \x1b[0m \x1b[40m\x1b[38;2;239;231;224m white \x1b[0m\r\n")
+    app.term.feed_str("\x1b[7m reverse \x1b[0m \x1b[41;97m red \x1b[0m \x1b[48;5;236m\x1b[38;2;239;231;224m 236 \x1b[0m\r\n")
     app.term.feed_str("wide: \x1b[36m日本語\x1b[0m テキスト and latin again\r\n")
-    app.term.feed_str("\x1b[38;2;226;59;46mtruecolour\x1b[0m \x1b[38;2;125;163;107m#7DA36B\x1b[0m\r\n")
+    app.term.feed_str("\x1b[38;2;154;107;79mtruecolour\x1b[0m \x1b[38;2;125;163;107m#7DA36B\x1b[0m\r\n")
     app.term.feed_str("\x1b[2m~/dev/bloody\x1b[0m \x1b[1m$\x1b[0m ")
     if mode == "scrolled" {
         let i: u64 = 0u64
