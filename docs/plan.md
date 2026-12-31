@@ -2,51 +2,48 @@
 
 ## v0 — done
 
-One window, one shell, no configuration.
+One window, one shell, no daemon.
 
-- [x] Window through `ui.Window` + `ui.Scene`, system monospace face
+- [x] Window through `ui.Window` + `ui.Scene`, Menlo bound to four user face slots
 - [x] Shell on a pty (`$SHELL`, `TERM=xterm-256color`, `COLORTERM=truecolor`), non-blocking reads
 - [x] The pty descriptor registered with the window host, so the loop blocks instead of polling
 - [x] Keys: named keys, Ctrl/Alt/Cmd chords, printable text
 - [x] Mouse: wheel scrollback, left-drag selection, mouse reports when the app asks for them
 - [x] Cmd+C / Cmd+V, bracketed paste through `vt`
 - [x] Resize: grid, pty and metrics follow the window
-- [x] Colours: 16, 256, truecolour, reverse video, dim, underline, strike, background spans
-- [x] Block, bar and underline cursors, drawn inverted over the glyph
+- [x] Two palettes, blood and bone, applied through `vt.set_palette`
+- [x] Real bold, italic and bold-italic faces; wide scalars pinned to the column grid
+- [x] Cursor: shape from the config, blink, hollow while unfocused
+- [x] Underline, strike, reverse video, dim, background spans
+- [x] Scrollbar thumb while the viewport is in the history
 - [x] Title from the shell, replies to terminal queries
+- [x] `~/.config/bloody/bloody.conf`
 - [x] `--shot` and `--bench` dev modes
-- [x] `blood check`, `blood lint`, `blood test` clean; two unit tests
+- [x] `blood check`, `blood lint`, `blood test` clean; three unit tests
 
 Budgets v0 was built against, all currently met:
 
 | Budget | Target | Measured |
 |---|---|---|
-| binary | under 3 MB | 2.35 MB |
+| binary | under 3 MB | 2.37 MB |
 | memory at rest | under 30 MB | 25 MB |
-| parse + grid | over 300 MB/s | 366 MB/s |
+| parse + grid | over 300 MB/s | 360 MB/s |
 | start to first frame | under 60 ms | 40–50 ms |
 
 ## v1 — next, in order
 
 Each item is one small change to `main.blood` unless noted.
 
-1. **Wide-glyph pinning.** Pinned (non-ASCII) runs are painted as one string today, so CJK and
-   emoji can drift off the column grid. Paint them cell by cell.
-2. **Bold and italic faces.** `ui.FACE_BOLD` and an italic slot for runs with those attributes;
-   today both use the regular face.
-3. **Cursor blink and unfocused cursor.** A hollow block when the window loses focus; blink on a
-   timer that only runs while the cursor is visible.
-4. **Config file.** `$XDG_CONFIG_HOME/bloody/bloody.conf` (or `~/.config/bloody/`): font family,
-   font size, padding, colours, scrollback length. Parsed once at start, no hot reload.
-5. **Scrollbar and scrollback search.** `vt` already has `search_start` / `search_step` /
-   `find_all`; the UI is a find bar and a thin thumb.
-6. **Hyperlinks.** `RowSnapshot.links` is already in the snapshot; add hover and Cmd+click.
-7. **IME preedit.** `EV_PREEDIT` / `EV_COMMIT` exist in the host; draw the composing string.
-8. **Tabs, then splits.** The scene already supports nested groups, and `App` is one terminal
-   plus one snapshot, so a tab is an `App` per tab and a split is two scenes in one window.
-9. **Themes.** `vt.Palette` plus `set_palette`; ship a handful, pick by name in the config.
-10. **Latency harness.** Inject a key, screenshot, diff: gives a real key-to-screen number to
-    hold the frame policy against.
+1. **Scrollback search.** `vt` already has `search_start` / `search_step` / `find_all`; the UI is a
+   find bar and a highlighted match.
+2. **Hyperlinks.** `RowSnapshot.links` is already in the snapshot; add hover and Cmd+click.
+3. **IME preedit.** `EV_PREEDIT` / `EV_COMMIT` exist in the host; draw the composing string.
+4. **Keybindings.** A `[keys]` section in the config, so copy, paste and scroll are rebindable.
+5. **Tabs, then splits.** `App` is one terminal plus one snapshot, so a tab is an `App` per tab
+   and a split is two scenes in one window.
+6. **Bright slots on the bone theme.** They sit too close to the normal slots in lightness.
+7. **Latency harness.** Inject a key, screenshot, diff: gives a real key-to-screen number to
+   hold the frame policy against.
 
 ## Out of scope
 
@@ -59,9 +56,11 @@ Each item is one small change to `main.blood` unless noted.
 
 ## Risks to watch
 
-- Parsing happens on the UI thread. It is fast (366 MB/s) and keeps the code single-threaded,
+- Parsing happens on the UI thread. It is fast (360 MB/s) and keeps the code single-threaded,
   but a pathological escape sequence storm will delay a frame. Move `feed` to a worker only if
   the latency harness shows it matters.
-- The renderer paints one text run at a time. Very long lines with many style changes produce
-  many runs; measure with a dense file before adding a batching layer.
+- The renderer paints one text run at a time, and pinned runs one scalar at a time. A line of
+  dense CJK produces many paint calls; measure before adding a batching layer.
 - `vt` and `ui` are pre-alpha. A toolchain bump can change signatures; CI pins 0.0.28.
+- The font family is bound once at start, and a family without real Bold/Italic faces falls back
+  to the regular face with a weight trait, which the host may ignore.

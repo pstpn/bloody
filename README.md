@@ -3,7 +3,7 @@
 A small, fast terminal for macOS, written in [Blood](https://github.com/anomalyco/blood).
 
 One window, one shell, no configuration file, no tabs, no network stack. `vt` parses,
-`pty` spawns, `ui` draws with Metal. The whole app is one 683-line file.
+`pty` spawns, `ui` draws with Metal. The whole app is one 988-line file.
 
 ## Install
 
@@ -32,16 +32,33 @@ blood build bloody.main -o bloody --release --opt 3 --lto thin
 | typing, arrows, function keys, Ctrl/Alt chords | sent to the shell |
 | mouse wheel | scroll the scrollback |
 | left drag | select text |
+| window focus | the cursor turns hollow and stops blinking |
 | Cmd+C | copy the selection |
 | Cmd+V | paste |
 | resize the window | the shell is resized with it |
 
 The shell is `$SHELL`, or `/bin/zsh`. `TERM=xterm-256color`, `COLORTERM=truecolor`.
 
+## Config
+
+`~/.config/bloody/bloody.conf`, one `key = value` per line, `#` starts a comment. Everything is
+optional; a missing file keeps the defaults, and an unknown key or a bad value is ignored.
+
+```ini
+font = Menlo          # any installed monospace family
+font-size = 13
+padding-x = 18
+padding-y = 14
+cursor = block         # block | bar | underline
+blink = true
+scrollback = 10000     # lines
+theme = blood          # blood (dark) | bone (light)
+```
+
 Dev modes:
 
 ```sh
-bloody --shot out.png          # render a fixed screen offscreen, write a PNG
+bloody --shot out.png          # render a fixed screen offscreen, write a PNG (honours the config)
 bloody --bench file [rounds]   # parser + grid throughput on a file of terminal output
 ```
 
@@ -51,8 +68,8 @@ macOS 27.0.1, Apple silicon, Blood 0.0.28, `blood build --release --opt 3 --lto 
 
 | | bloody |
 |---|---|
-| binary | 2.35 MB, single file |
-| parser + grid throughput | 366 MB/s (24 MB of coloured output, one thread, no GPU) |
+| binary | 2.37 MB, single file |
+| parser + grid throughput | 360 MB/s (24 MB of coloured output, one thread, no GPU) |
 | memory at rest (`footprint`, shell idle) | 25 MB |
 | start → window + first frame | 40–50 ms (`--shot`, headless) |
 
