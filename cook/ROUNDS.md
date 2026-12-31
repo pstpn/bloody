@@ -21,8 +21,10 @@ Done:
 
 Measured: 360 MB/s parse+grid, 2.37 MB binary, `blood check` and `blood lint` clean, 3 tests pass.
 
-Stills: `cook/stills/r01/blood.png`, `cook/stills/r01/bone.png`. Both inspected: colours, faces,
-wide glyphs, cursor and padding are as specified.
+Stills: `cook/stills/r01/blood.png`, `bone.png`, `scrolled.png`, `unfocused.png`. All four
+inspected: colours, faces, wide glyphs, padding, the bar cursor, the hollow cursor and the
+scrollbar thumb are as specified. `--shot` grew an optional mode argument so the scrolled and
+unfocused states can be rendered without a display.
 
 Decisions:
 - PostScript names over family+weight: `sh.font` ignores the weight on the PostScript path, and
@@ -32,4 +34,5 @@ Decisions:
 
 Open for round 2:
 - Bright ANSI slots on the bone theme are close to the normal slots in lightness.
-- Nothing verifies the unfocused hollow cursor or the scrollbar in a still yet.
+- The scrollbar thumb sits lower than the offset suggests; check the mapping against
+  `viewport_offset` and `scrollback_len` on a real scroll.

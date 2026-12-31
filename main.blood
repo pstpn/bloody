@@ -554,9 +554,9 @@ priv fn bench(path: str, rounds: u64) -> u8 needs { std.sys.Fs, std.sys.Clock, s
 }
 
 /// Renders a fixed screen offscreen and writes it as a PNG, so the painter can be checked
-/// without a display (`bloody --shot out.png`). It honours the config file, so `HOME` picks the
-/// theme and font.
-priv fn shot(png: str) -> u8 needs { ui.WindowHost, std.sys.Stdio, std.sys.Fs, std.sys.Env } {
+/// without a display (`bloody --shot out.png [scrolled|unfocused]`). It honours the config file,
+/// so `HOME` picks the theme and font.
+priv fn shot(png: str, mode: str) -> u8 needs { ui.WindowHost, std.sys.Stdio, std.sys.Fs, std.sys.Env } {
     let (family, conf) = load_conf()
     let sh: ui.Window = ui.Window.open(WIN_W, WIN_H, "bloody", if conf.bone { ui.tokens.Theme.Light } else { ui.tokens.Theme.Dark }, ui.SurfaceMode.Headless {})
     if !sh.is_open() {
@@ -585,6 +585,17 @@ priv fn shot(png: str) -> u8 needs { ui.WindowHost, std.sys.Stdio, std.sys.Fs, s
     app.term.feed_str("\x1b[7mreverse\x1b[0m \x1b[41;97m red bg \x1b[0m \x1b[48;5;236m 236 \x1b[0m\r\n")
     app.term.feed_str("wide: \x1b[36m日本語\x1b[0m テキスト and latin again\r\n")
     app.term.feed_str("\x1b[38;2;226;59;46mtruecolour\x1b[0m \x1b[38;2;125;163;107m#7DA36B\x1b[0m\r\n")
+    if mode == "scrolled" {
+        let i: u64 = 0u64
+        while i < 200u64 {
+            app.term.feed_str("history line ${i}\r\n")
+            i += 1u64
+        }
+        app.term.scroll(vt.ScrollTarget.Delta(40i64))
+    }
+    if mode == "unfocused" {
+        app.focused = false
+    }
     app.term.snapshot_into(mut app.snap)
     let scene: ui.Scene<u8> = ui.Scene.open<u8>(512u64, WIN_W, WIN_H)
     scene.invalidate()
@@ -955,7 +966,7 @@ pub fn main() -> u8 {
         std.sys.Process.ignore_sigpipe()
         let words: Vec<str> = std.os.args()
         if words.len() >= 2u64 && words[0] == "--shot" {
-            shot(words[1])
+            shot(words[1], if words.len() >= 3u64 { words[2] } else { "" })
         } else if words.len() >= 2u64 && words[0] == "--bench" {
             let rounds: u64 = if words.len() >= 3u64 { std.num.parse_u64(words[2]) ?? 20u64 } else { 20u64 }
             bench(words[1], rounds)
