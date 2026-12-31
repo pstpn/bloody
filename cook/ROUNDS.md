@@ -95,3 +95,32 @@ whole device pixels. Deriving it from the font size instead would drop the per-f
 Open for round 4:
 - Wide glyphs sit about 1 pt left of their two-cell centre.
 - Curly, dotted and dashed underlines are drawn as a single line.
+
+## Round 4 — one saturated element, monotonic greys, symmetric padding
+
+Critic on round 3 (fresh context, five stills): palette 3 (bone), type 7, layout 4, detail 6,
+restraint 2 (bone). Verdict: the dark theme is coherent, the light theme still loses the
+saturation contest to its own demo text.
+
+Fixed:
+- The sample's `white` swatch had a hard-coded foreground, so on bone it was pixel-identical to
+  the `reverse` swatch and on blood it injected a colour from the other theme. The swatch is gone;
+  the ANSI row above already prints `white`.
+- The sample's `vt` token was xterm 39 (`#00AFFF`, 2.00:1 on bone, the most chromatic thing in
+  the frame) and its `truecolour` word was the cursor colour itself. Now bright blue and a muted
+  `#9A6B4F`, so the cursor is the only saturated element in both themes.
+- Greys made monotonic and none equal to the foreground. Dark: 0 `#5A4A4E`, 8 `#7E7574`,
+  7 `#C9BFB9`. Bone: 0 `#2E2225`, 8 `#5E5355`, 7 `#7E7574`, 15 `#928C89`.
+- Bone ANSI red pulled to `#964B36`, 28.9 ΔE from the cursor.
+- Default `padding-y` is now 18 pt, equal to `padding-x`.
+
+Checked again, not a bug: the scrollbar thumb. The code computes
+`top = pad + track * (scrollback_len - viewport_offset) / (scrollback_len + rows)`, which is the
+proportional mapping; with 179 scrollback rows, 30 visible and offset 40 it predicts a 158 px
+thumb at 763 px, and the still measures 158 px at 761 px. The critic's 13.8% figure divides by
+the full window height instead of the padded track.
+
+Open for round 5:
+- Wide glyphs sit about 1 pt left of their two-cell centre.
+- Curly, dotted and dashed underlines are drawn as a single line.
+- Bone `b.white` is 2.71:1, usable as a background only.
