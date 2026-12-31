@@ -27,4 +27,7 @@ cat > dist/bloody.app/Contents/Info.plist <<PLIST
 </dict>
 </plist>
 PLIST
+# The linker-signed binary alone is not a valid bundle signature: Finder refuses to launch it.
+codesign --force --sign - --identifier dev.bloody.terminal dist/bloody.app
+codesign --verify --strict dist/bloody.app
 echo "built dist/bloody.app ${version}"

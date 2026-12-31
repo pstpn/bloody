@@ -8,9 +8,14 @@ One window, one shell, no configuration file, no tabs, no network stack. `vt` pa
 ## Install
 
 ```sh
-scripts/bundle.sh                 # builds dist/bloody.app
-cp -R dist/bloody.app /Applications
+scripts/bundle.sh                 # builds and ad-hoc signs dist/bloody.app
+rm -rf /Applications/bloody.app && cp -R dist/bloody.app /Applications
 ```
+
+The bundle has to be signed after the binary is copied into it: the linker signature on the bare
+executable is not a valid bundle signature, and Finder refuses to launch an unsigned bundle.
+`scripts/bundle.sh` does this. A locally built app is not notarised, so if Gatekeeper ever
+complains, right-click the app and choose Open.
 
 Or run it straight from a build:
 
