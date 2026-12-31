@@ -41,7 +41,6 @@ Each item is one small change to `main.blood` unless noted.
 4. **Keybindings.** A `[keys]` section in the config, so copy, paste and scroll are rebindable.
 5. **Tabs, then splits.** `App` is one terminal plus one snapshot, so a tab is an `App` per tab
    and a split is two scenes in one window.
-6. **Bright slots on the bone theme.** They sit too close to the normal slots in lightness.
 7. **Latency harness.** Inject a key, screenshot, diff: gives a real key-to-screen number to
    hold the frame policy against.
 
@@ -62,5 +61,6 @@ Each item is one small change to `main.blood` unless noted.
 - The renderer paints one text run at a time, and pinned runs one scalar at a time. A line of
   dense CJK produces many paint calls; measure before adding a batching layer.
 - `vt` and `ui` are pre-alpha. A toolchain bump can change signatures; CI pins 0.0.28.
+- Curly, dotted and dashed underlines are drawn as a single line.
 - The font family is bound once at start, and a family without real Bold/Italic faces falls back
   to the regular face with a weight trait, which the host may ignore.

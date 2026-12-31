@@ -36,3 +36,36 @@ Open for round 2:
 - Bright ANSI slots on the bone theme are close to the normal slots in lightness.
 - The scrollbar thumb sits lower than the offset suggests; check the mapping against
   `viewport_offset` and `scrollback_len` on a real scroll.
+
+## Round 2 — critic findings fixed
+
+Critic on round 1 (fresh context, four stills): palette 3, type 4, layout 4, detail 4, restraint 3.
+Verdict: type is finished, the rest is not. The brief's "one saturated element" was false: the
+cursor red equalled the palette red and the scrollbar thumb was a second red.
+
+Fixed:
+- Underline was never drawn: it lives in `Style.underline()` and `Style.underline_color()`, not in
+  the `ATTR_UNDERLINE` bit. Now drawn from those, with a second line for `.Double`.
+- ANSI reds moved off the cursor (dark 1 `#C0654F`, 9 `#E8887A`; bone 1 `#A8452A`, 9 `#8F4A32`),
+  so the cursor is the only arterial red on screen.
+- Bone palette rewritten for contrast on `#EFE7E0`: bright slots are darker and more saturated,
+  dim blends 0.35 instead of 0.5.
+- Scrollbar thumb is neutral (`#4A4345` dark, `#B8ABA5` light) with a 2 pt radius.
+- Row pitch snapped to whole device pixels, so identical rows rasterise the same.
+- Hollow cursor stroke 1.5 -> 1.0 pt.
+- The `--shot` sample now shows all 16 colours, chips with one blank cell of padding, a light
+  truecolour foreground on the dark chips, a prompt line and a `blinkoff` mode.
+
+Stills: `cook/stills/r02/{blood,bone,scrolled,unfocused,blinkoff}.png`. Inspected: underline,
+cursor states, thumb, chips and contrast are as specified in both themes.
+
+Decisions:
+- On a light surface "bright" cannot mean lighter; the bone theme encodes it as darker, and
+  normal/bright pairs are allowed to sit close together.
+- The dark chips in the sample use an explicit truecolour foreground instead of ANSI 15, because
+  slot 15 is near-black in the bone theme.
+
+Open for round 3:
+- Wide glyphs sit about 1 pt left of their two-cell centre.
+- The scrollbar thumb position has not been checked against `viewport_offset` on a real scroll.
+- Curly, dotted and dashed underlines are drawn as a single line.
