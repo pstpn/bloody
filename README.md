@@ -1,0 +1,95 @@
+# bloody
+
+A small, fast terminal for macOS, written in [Blood](https://github.com/anomalyco/blood).
+
+One window, one shell, no configuration file, no tabs, no network stack. `vt` parses,
+`pty` spawns, `ui` draws with Metal. The whole app is one 683-line file.
+
+## Install
+
+```sh
+scripts/bundle.sh                 # builds dist/bloody.app
+cp -R dist/bloody.app /Applications
+```
+
+Or run it straight from a build:
+
+```sh
+export PATH="$HOME/.blood/bin:$PATH"
+blood build bloody.main -o bloody --release --opt 3 --lto thin
+./bloody
+```
+
+## Use
+
+| Input | Action |
+|---|---|
+| typing, arrows, function keys, Ctrl/Alt chords | sent to the shell |
+| mouse wheel | scroll the scrollback |
+| left drag | select text |
+| Cmd+C | copy the selection |
+| Cmd+V | paste |
+| resize the window | the shell is resized with it |
+
+The shell is `$SHELL`, or `/bin/zsh`. `TERM=xterm-256color`, `COLORTERM=truecolor`.
+
+Dev modes:
+
+```sh
+bloody --shot out.png          # render a fixed screen offscreen, write a PNG
+bloody --bench file [rounds]   # parser + grid throughput on a file of terminal output
+```
+
+## Measured on the build machine
+
+macOS 27.0.1, Apple silicon, Blood 0.0.28, `blood build --release --opt 3 --lto thin`.
+
+| | bloody |
+|---|---|
+| binary | 2.35 MB, single file |
+| parser + grid throughput | 366 MB/s (24 MB of coloured output, one thread, no GPU) |
+| memory at rest (`footprint`, shell idle) | 25 MB |
+| start → window + first frame | 40–50 ms (`--shot`, headless) |
+
+The throughput figure covers `vt` parse plus grid snapshot only, which is what
+[vtebench](https://github.com/hallaji/terminal-benchmarks)-style harnesses measure; it excludes
+GPU rasterisation. See [docs/analysis.md](docs/analysis.md) for how the other terminals were
+measured and why the numbers are not strictly comparable.
+
+## How it works
+
+```
+shell ──pty──▶ vt.Terminal.feed ──▶ vt.Snapshot ──▶ ui.Scene ──▶ Metal
+                     ▲                  │
+                     └── ui.Window.poll ┘   (blocks on the pty fd, no timers)
+```
+
+- The UI thread registers the pty descriptor with the window host (`ui.Window.watch_fd`) and
+  blocks in `ui.Window.poll`. There are no threads, no mutexes and no timers: a wake-up is a
+  readable pty, an input event or a resize.
+- Output is drained into a 256 KiB buffer, fed to `vt` in one call, and drawn only when the
+  grid is dirty.
+- Painting is a flat list of `paint_rect` (backgrounds, selection, cursor, underlines) and
+  `paint_text` (one call per styled run) on a single clipped root group. No per-cell nodes.
+- Frame pacing follows the display: `scene.prefer(.Instant)`, one frame per wake-up.
+
+## Layout
+
+| Path | What |
+|---|---|
+| `main.blood` | the whole app: window, pty, input, renderer, `--shot`, `--bench` |
+| `package.blood` | deps: `ui`, `vt`, `pty`, `ui.tokens` |
+| `docs/analysis.md` | the analogues, the comparison, what bloody takes from each |
+| `docs/plan.md` | what v0 has, what comes next, what stays out |
+| `scripts/bundle.sh` | builds `dist/bloody.app` |
+| `.github/workflows/ci.yml` | check, lint, test, release build, bundle on every push |
+
+## Development
+
+```sh
+export PATH="$HOME/.blood/bin:$PATH"
+blood check && blood lint && blood test
+blood build bloody.main -o bloody --release --opt 3 --lto thin
+```
+
+Blood 0.0.28 is pinned in CI: `curl -fsSL https://blood-lang.org/install.sh | sh -s -- --version 0.0.28`.
