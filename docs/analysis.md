@@ -12,7 +12,7 @@ section for exactly what that covers.
 
 | Terminal | Stack | Platform | App size | Throughput | Memory at rest | Start to shell |
 |---|---|---|---|---|---|---|
-| **bloody 0.1** | Blood, Metal | macOS | 2.35 MB binary | 366 MB/s parse+grid | 25 MB | 40–50 ms to first frame |
+| **bloody 0.1** | Blood, Metal | macOS | 2.37 MB binary | 360 MB/s parse+grid | 27 MB | 40–50 ms to first frame |
 | Tern | Rust, AppKit + Metal | macOS | 1.6 MB app / 1.3 MB binary | 302.8 MB/s plain, 391 dense, 377 CJK, 266 coloured | 30.7 MB (41.3 with full scrollback) | 56 ms |
 | Rio 0.5.29 | Rust, wgpu | macOS/Linux/BSD | — | 296 MB/s | 33.9 MB | 190 ms |
 | Ghostty 1.4.0 | Zig, Metal/OpenGL | macOS/Linux | — | 166.7 MB/s | 71.8 MB | 184 ms |
@@ -77,16 +77,16 @@ cursor blink, a scrollbar, search, hyperlinks, IME preedit, kitty graphics, remo
 
 ## Bloody's own numbers, and what they cover
 
-- **366 MB/s** — `bloody --bench` on a 24 MB file of coloured output: `vt.Terminal.feed` in
+- **360 MB/s** — `bloody --bench` on a 24 MB file of coloured output: `vt.Terminal.feed` in
   64 KiB chunks plus one `snapshot_into` per round, single thread, no window, no GPU. The
   default (non-release) build measures 287 MB/s. This is the same shape as vtebench and kitty's
   parser benchmark, so it is comparable with published parser figures, not with end-to-end
   rendering figures.
-- **25 MB** — `footprint` on a running instance with an idle zsh: `phys_footprint` 25 MB, peak
-  26 MB. RSS is 95 MB, almost all of it shared AppKit/Metal/CoreText pages.
+- **27 MB** — `footprint` on a running instance with an idle zsh: `phys_footprint` 27 MB, peak
+  30 MB. RSS is 95 MB, almost all of it shared AppKit/Metal/CoreText pages.
 - **40–50 ms** — `bloody --shot`: process start, window open, Metal init, one frame, PNG out.
   It excludes shell spawn and the first prompt.
-- **2.35 MB** — the release binary, `blood build --release --opt 3 --lto thin`.
+- **2.37 MB** — the release binary, `blood build --release --opt 3 --lto thin`.
 
 Not measured yet: key-to-screen latency with a high-speed camera or an input-injection harness,
 and throughput with rendering in the loop.

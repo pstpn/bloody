@@ -48,7 +48,7 @@ optional; a missing file keeps the defaults, and an unknown key or a bad value i
 font = Menlo          # any installed monospace family
 font-size = 13
 padding-x = 18
-padding-y = 14
+padding-y = 18
 cursor = block         # block | bar | underline
 blink = true
 scrollback = 10000     # lines
