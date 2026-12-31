@@ -69,3 +69,29 @@ Open for round 3:
 - Wide glyphs sit about 1 pt left of their two-cell centre.
 - The scrollbar thumb position has not been checked against `viewport_offset` on a real scroll.
 - Curly, dotted and dashed underlines are drawn as a single line.
+
+## Round 3 — light palette, black, underline position
+
+Critic on round 2 (fresh context, five stills): palette 4 (bone), type 7, layout 5, detail 6,
+restraint 5. Verdict: the dark theme is finished work, the light theme is a first draft.
+
+Fixed:
+- Bone bright set was the same colour as the normal set (green pair ΔE 2.4, yellow 3.9). Replaced
+  with a real step down in lightness: 9 `#7A2A14`, 10 `#27501A`, 11 `#5C3A00`, 12 `#16355E`,
+  13 `#4A1838`, 14 `#14423C`, 15 `#3E3133`.
+- Dark `black` was a hole (1.09:1) and `b.black` a smear (2.38:1): now `#3A2C2F` and `#6E6263`.
+- Underline sat on the cell floor, 6 px under the baseline: moved to `ch - 3.0`.
+- xterm 236 was the only neutral grey on screen: tinted to `#332D2E` through a palette override.
+- Sample line: the unreadable `black` chip is gone, the saturated red chip is one word, and the
+  dark chips use the bone surface colour as their foreground instead of the dark theme's.
+
+Checked, not a bug: the scrollbar thumb. The sample feeds 209 lines into a 30-row grid, so
+`scrollback_len` is 179 and the track is 1104 device px: thumb 1104 x 30 / 209 = 158 px, and at
+offset 40 of 179 its top is 763 px. Both match the still.
+
+Accepted: the row pitch ratio is 1.385 at 13 pt and 1.357 at 14 pt, because the pitch snaps to
+whole device pixels. Deriving it from the font size instead would drop the per-family metrics.
+
+Open for round 4:
+- Wide glyphs sit about 1 pt left of their two-cell centre.
+- Curly, dotted and dashed underlines are drawn as a single line.
