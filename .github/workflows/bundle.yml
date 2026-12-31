@@ -1,0 +1,37 @@
+name: bundle
+
+# Builds and signs dist/bloody.app. Needs a macOS runner: on this account macOS jobs are
+# cancelled before they start, so this workflow is manual and tag-driven only.
+on:
+  workflow_dispatch:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+
+jobs:
+  bundle:
+    runs-on: macos-14
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Blood 0.0.28
+        run: |
+          curl -fsSL https://blood-lang.org/install.sh | sh -s -- --version 0.0.28
+          echo "$HOME/.blood/bin" >> "$GITHUB_PATH"
+
+      - name: Bundle
+        run: scripts/bundle.sh
+
+      - name: Upload app
+        uses: actions/upload-artifact@v4
+        with:
+          name: bloody-app
+          path: dist/bloody.app
+
+      - name: Release
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: dist/bloody.app
