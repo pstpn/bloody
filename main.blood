@@ -4,26 +4,195 @@ namespace bloody
 // One thread: the UI loop drains the PTY, feeds `vt`, and paints straight from a reusable
 // snapshot. The PTY descriptor is registered with the window host (`Window.watch_fd`), so an
 // idle terminal blocks in `poll` with no worker thread and no timers.
+//
+// Look: an oxblood-black surface, bone-white text, and one saturated thing on screen, the
+// arterial-red cursor. Chrome stays invisible until it has something to say.
 
-priv const FONT_PT: f32 = 13.0
-priv const PAD_X: f32 = 8.0
-priv const PAD_Y: f32 = 6.0
+priv const FACE_REGULAR: u8 = 16u8
+priv const FACE_BOLD: u8 = 17u8
+priv const FACE_ITALIC: u8 = 18u8
+priv const FACE_BOLD_ITALIC: u8 = 19u8
 priv const WIN_W: f32 = 900.0
 priv const WIN_H: f32 = 580.0
+priv const LINE_SCALE: f32 = 1.18
 priv const EV_PTY: u32 = 0x4002u32
 priv const EVENT_CAP: u64 = 256u64
 priv const READ_CAP: u64 = 262144u64
 priv const MAX_READS: u64 = 16u64
+priv const BLINK_NS: u64 = 530000000u64
 priv const MOD_CMD: u32 = 1u32
 priv const MOD_SHIFT: u32 = 2u32
 priv const MOD_OPT: u32 = 4u32
 priv const MOD_CTRL: u32 = 8u32
 
+/// Everything `~/.config/bloody/bloody.conf` can set. The font family stays out of here: it is
+/// bound to the host once, before the first frame, and the painter only needs face slots.
+@derive(Copy)
+struct Conf {
+    font_pt: f32,
+    pad_x: f32,
+    pad_y: f32,
+    cursor: vt.CursorShape,
+    blink: bool,
+    scrollback: u64,
+    bone: bool,
+}
+
 struct App {
     term: vt.Terminal,
     snap: vt.Snapshot,
+    conf: Conf,
     cell_w: f32,
     cell_h: f32,
+    vw: f32,
+    vh: f32,
+    focused: bool,
+    blink_on: bool,
+}
+
+priv fn default_conf() -> Conf {
+    Conf {
+        font_pt: 13.0,
+        pad_x: 18.0,
+        pad_y: 14.0,
+        cursor: vt.CursorShape.Block,
+        blink: true,
+        scrollback: 10000u64,
+        bone: false,
+    }
+}
+
+/// One `key = value` line. Unknown keys and unparsable values leave the current value alone.
+priv fn conf_apply(conf: Conf, key: str, val: str) -> Conf {
+    let c: Conf = conf
+    if key == "font-size" {
+        let v: f32 = std.num.parse_f32(val) ?? c.font_pt
+        if v >= 6.0 && v <= 48.0 { c.font_pt = v }
+    } else if key == "padding-x" {
+        let v: f32 = std.num.parse_f32(val) ?? c.pad_x
+        if v >= 0.0 && v <= 64.0 { c.pad_x = v }
+    } else if key == "padding-y" {
+        let v: f32 = std.num.parse_f32(val) ?? c.pad_y
+        if v >= 0.0 && v <= 64.0 { c.pad_y = v }
+    } else if key == "cursor" {
+        if val == "bar" { c.cursor = vt.CursorShape.Bar }
+        else if val == "underline" { c.cursor = vt.CursorShape.Underline }
+        else if val == "block" { c.cursor = vt.CursorShape.Block }
+    } else if key == "blink" {
+        c.blink = std.num.parse_bool(val) ?? c.blink
+    } else if key == "scrollback" {
+        let v: u64 = std.num.parse_u64(val) ?? c.scrollback
+        if v <= 1000000u64 { c.scrollback = v }
+    } else if key == "theme" {
+        c.bone = val == "bone"
+    }
+    c
+}
+
+/// Reads `~/.config/bloody/bloody.conf`; a missing or unreadable file keeps the defaults.
+priv fn load_conf() -> (str, Conf) needs { std.sys.Fs, std.sys.Env } {
+    let conf: Conf = default_conf()
+    let family: str = "Menlo"
+    let home: str = std.sys.Env.var("HOME") ?? ""
+    if home.len() == 0u64 {
+        return (family, conf)
+    }
+    let path: str = "${home}/.config/bloody/bloody.conf"
+    let text: str = try {
+        std.sys.Fs.read_text(path)?
+    } catch {
+        std.sys.IoError { kind, path } => { return (family, conf) },
+        std.Malformed => { return (family, conf) },
+    }
+    let i: u64 = 0u64
+    let n: u64 = text.len()
+    while i < n {
+        let j: u64 = i
+        while j < n && std.text.byte(text, j) != 10u8 {
+            j += 1u64
+        }
+        let line: str = std.text.trim(text[i..j])
+        i = j + 1u64
+        if line.len() == 0u64 || std.text.byte(line, 0u64) == 35u8 {
+            continue
+        }
+        let k: u64 = 0u64
+        while k < line.len() && std.text.byte(line, k) != 61u8 {
+            k += 1u64
+        }
+        if k >= line.len() {
+            continue
+        }
+        let key: str = std.text.trim(line[0..k])
+        let val: str = std.text.trim(line[(k + 1u64)..])
+        if key == "font" {
+            if val.len() > 0u64 { family = val }
+        } else {
+            conf = conf_apply(conf, key, val)
+        }
+    }
+    (family, conf)
+}
+
+priv fn rgb(r: u8, g: u8, b: u8) -> vt.Rgb {
+    vt.Rgb { r, g, b }
+}
+
+/// Oxblood: near-black warm surface, bone text, arterial cursor.
+priv fn palette_blood() -> vt.Palette {
+    vt.Palette {
+        base_ansi: [
+            rgb(0x1Eu8, 0x14u8, 0x16u8), rgb(0xD2u8, 0x41u8, 0x3Au8), rgb(0x7Du8, 0xA3u8, 0x6Bu8), rgb(0xD7u8, 0xA2u8, 0x45u8),
+            rgb(0x6Du8, 0x8Fu8, 0xB5u8), rgb(0xB0u8, 0x67u8, 0x8Fu8), rgb(0x62u8, 0xA3u8, 0x9Cu8), rgb(0xD8u8, 0xCFu8, 0xC9u8),
+            rgb(0x5Au8, 0x4Bu8, 0x4Bu8), rgb(0xF0u8, 0x58u8, 0x4Bu8), rgb(0x9Cu8, 0xC4u8, 0x89u8), rgb(0xEBu8, 0xC0u8, 0x6Bu8),
+            rgb(0x8Fu8, 0xADu8, 0xCFu8), rgb(0xD1u8, 0x89u8, 0xB2u8), rgb(0x84u8, 0xC2u8, 0xBBu8), rgb(0xF6u8, 0xEFu8, 0xEAu8),
+        ],
+        base_fg: rgb(0xE9u8, 0xE1u8, 0xDCu8),
+        base_bg: rgb(0x12u8, 0x09u8, 0x0Bu8),
+        base_cursor: rgb(0xE2u8, 0x3Bu8, 0x2Eu8),
+        overrides: Vec.new<Option<vt.Rgb>>(),
+        fg_override: .None,
+        bg_override: .None,
+        cursor_override: .None,
+    }
+}
+
+/// Bone: the same palette read on paper, for daylight.
+priv fn palette_bone() -> vt.Palette {
+    vt.Palette {
+        base_ansi: [
+            rgb(0x24u8, 0x1Au8, 0x1Cu8), rgb(0xB3u8, 0x26u8, 0x1Eu8), rgb(0x4Eu8, 0x7Au8, 0x3Cu8), rgb(0x9Au8, 0x6Au8, 0x12u8),
+            rgb(0x3Fu8, 0x64u8, 0x91u8), rgb(0x8Eu8, 0x3Fu8, 0x6Eu8), rgb(0x2Fu8, 0x7Au8, 0x73u8), rgb(0x5Eu8, 0x53u8, 0x55u8),
+            rgb(0x7Au8, 0x6Cu8, 0x6Eu8), rgb(0xD2u8, 0x41u8, 0x3Au8), rgb(0x6Bu8, 0x9Au8, 0x55u8), rgb(0xB8u8, 0x87u8, 0x1Fu8),
+            rgb(0x5Bu8, 0x82u8, 0xB0u8), rgb(0xB0u8, 0x5Eu8, 0x90u8), rgb(0x47u8, 0x9Cu8, 0x94u8), rgb(0x1Au8, 0x11u8, 0x13u8),
+        ],
+        base_fg: rgb(0x24u8, 0x1Au8, 0x1Cu8),
+        base_bg: rgb(0xEFu8, 0xE7u8, 0xE0u8),
+        base_cursor: rgb(0xB3u8, 0x26u8, 0x1Eu8),
+        overrides: Vec.new<Option<vt.Rgb>>(),
+        fg_override: .None,
+        bg_override: .None,
+        cursor_override: .None,
+    }
+}
+
+priv fn new_terminal(rows: u64, cols: u64, conf: Conf) -> vt.Terminal {
+    let t: vt.Terminal = vt.Terminal.with_config(vt.Config {
+        size: vt.GridSize { rows, cols },
+        scrollback: .Lines(conf.scrollback),
+    })
+    let pal: vt.Palette = if conf.bone { palette_bone() } else { palette_blood() }
+    t.set_palette(move pal)
+    t
+}
+
+/// Binds the four faces of one family to the user slots. PostScript names first, so a family
+/// with real Bold/Italic/BoldItalic faces gets them; otherwise the family name with a weight.
+priv fn bind_faces(mut sh: ui.Window, family: str) needs { ui.WindowHost } {
+    let _ = sh.font(FACE_REGULAR, "${family}-Regular", 3u8) || sh.font(FACE_REGULAR, family, 3u8)
+    let _ = sh.font(FACE_BOLD, "${family}-Bold", 3u8) || sh.font(FACE_BOLD, family, 6u8)
+    let _ = sh.font(FACE_ITALIC, "${family}-Italic", 3u8) || sh.font(FACE_ITALIC, family, 3u8)
+    let _ = sh.font(FACE_BOLD_ITALIC, "${family}-BoldItalic", 3u8) || sh.font(FACE_BOLD_ITALIC, family, 6u8)
 }
 
 priv fn grid_dim(span: f32, cell: f32, min: u64) -> u64 {
@@ -124,26 +293,69 @@ priv fn key_of(code: i32, mods: vt.KeyMods) -> Option<vt.Key> {
     .None
 }
 
+priv fn face_of(style: vt.Style) -> u8 {
+    let b: bool = style.has_attr(vt.ATTR_BOLD)
+    let i: bool = style.has_attr(vt.ATTR_ITALIC)
+    if b && i { return FACE_BOLD_ITALIC }
+    if b { return FACE_BOLD }
+    if i { return FACE_ITALIC }
+    FACE_REGULAR
+}
+
 priv fn paint_span(mut v: ui.View<u8>, x: f32, y: f32, w: f32, h: f32, fill: ui.Color) {
     let _ = v.paint_rect(ui.PaintRect { at: ui.Rect.new(x, y, w, h), fill })
 }
 
-priv fn paint_run_text(mut v: ui.View<u8>, text: str, x: f32, y: f32, w: f32, h: f32, ink: ui.Color) {
+priv fn paint_run_text(mut v: ui.View<u8>, text: str, x: f32, y: f32, w: f32, h: f32, ink: ui.Color, face: u8, pt: f32) {
     if text.len() == 0u64 {
         return
     }
     let _ = v.paint_text(text, ui.PaintText {
         at: ui.Rect.new(x, y, w, h),
         color: ink,
-        font: ui.Font { scale: 1.0, face: ui.FACE_MONO, size_pt: FONT_PT, align: ui.TextAlign.Left, explicit_face: true },
+        font: ui.Font { scale: 1.0, face, size_pt: pt, align: ui.TextAlign.Left, explicit_face: true },
     })
+}
+
+/// Pinned runs carry wide and non-ASCII scalars, so they are painted one scalar at a time on the
+/// column grid instead of as one shaped string that can drift off it.
+priv fn paint_pinned(
+    mut v: ui.View<u8>,
+    text: str,
+    x: f32,
+    y: f32,
+    cw: f32,
+    ch: f32,
+    ink: ui.Color,
+    face: u8,
+    pt: f32,
+    inv: bool,
+    inv_col: u64,
+    inv_ink: ui.Color,
+) {
+    let i: u64 = 0u64
+    let col: u64 = 0u64
+    while i < text.len() {
+        let n: u64 = std.text.scalar_len(std.text.byte(text, i))
+        let end: u64 = if i + n > text.len() { text.len() } else { i + n }
+        let w: u64 = ui.tokens.scalar_width(std.text.scalar_at(text, i))
+        let cells: u64 = if w == 0u64 { 1u64 } else { w }
+        let cell_ink: ui.Color = if inv && col == inv_col { inv_ink } else { ink }
+        paint_run_text(mut v, text[i..end], x + col.to_f32() * cw, y, cells.to_f32() * cw, ch, cell_ink, face, pt)
+        col += cells
+        i = end
+    }
 }
 
 priv fn draw(app: App, mut v: ui.View<u8>) {
     let term: vt.Terminal = app.term
     let snap: vt.Snapshot = app.snap
+    let conf: Conf = app.conf
     let cw: f32 = app.cell_w
     let ch: f32 = app.cell_h
+    let pt: f32 = conf.font_pt
+    let pad_x: f32 = conf.pad_x
+    let pad_y: f32 = conf.pad_y
     let base_fg: vt.Rgb = term.palette_color(.Foreground)
     let base_bg: vt.Rgb = term.palette_color(.Background)
     let cur_rgb: vt.Rgb = term.palette_color(.Cursor)
@@ -165,11 +377,16 @@ priv fn draw(app: App, mut v: ui.View<u8>) {
             has_cur = true
             cur_row = row
             cur_col = col
-            cur_block = shape is vt.CursorShape.Block
-            cur_bar = shape is vt.CursorShape.Bar
+            // The app wins when it asked for a shape; otherwise the configured one.
+            let s: vt.CursorShape = if shape is vt.CursorShape.Block { conf.cursor } else { shape }
+            cur_block = s is vt.CursorShape.Block
+            cur_bar = s is vt.CursorShape.Bar
         },
         _ => {},
     }
+    let cur_solid: bool = has_cur && app.focused && (app.blink_on || !conf.blink)
+    let cur_hollow: bool = has_cur && !app.focused
+    let block_here: bool = cur_solid && cur_block && cur_col < cols
 
     let sel: Option<vt.Selection> = term.selection()
     let root: ui.StyleId = v.style(ui.Style { bg: .Some(ui_col(base_bg)), clip_children: true })
@@ -177,21 +394,21 @@ priv fn draw(app: App, mut v: ui.View<u8>) {
         let r: u64 = 0u64
         while r < n {
             let row: vt.RowSnapshot = snap.rows[r]
-            let y: f32 = PAD_Y + r.to_f32() * ch
+            let y: f32 = pad_y + r.to_f32() * ch
 
             // 1. Background spans and reverse-video runs.
             for span in row.bg_spans {
                 if span.end_col > span.start_col {
-                    paint_span(mut v, PAD_X + span.start_col.to_f32() * cw, y, (span.end_col - span.start_col).to_f32() * cw, ch, ui_col(rgb_of(term, span.color, base_bg)))
+                    paint_span(mut v, pad_x + span.start_col.to_f32() * cw, y, (span.end_col - span.start_col).to_f32() * cw, ch, ui_col(rgb_of(term, span.color, base_bg)))
                 }
             }
             for run in row.runs {
                 if run.end_col > run.start_col && run.style.has_attr(vt.ATTR_REVERSE) {
-                    paint_span(mut v, PAD_X + run.start_col.to_f32() * cw, y, (run.end_col - run.start_col).to_f32() * cw, ch, ui_col(rgb_of(term, run.style.fg(), base_fg)))
+                    paint_span(mut v, pad_x + run.start_col.to_f32() * cw, y, (run.end_col - run.start_col).to_f32() * cw, ch, ui_col(rgb_of(term, run.style.fg(), base_fg)))
                 }
             }
 
-            // 2. Selection.
+            // 2. Selection: the accent colour, thin enough to keep the text readable.
             if sel is .Some(s) {
                 let (a, b) = s.ordered()
                 let abs: u64 = top + r
@@ -199,15 +416,15 @@ priv fn draw(app: App, mut v: ui.View<u8>) {
                     let c0: u64 = if abs == a.abs_row { a.col } else { 0u64 }
                     let c1: u64 = if abs == b.abs_row { b.col + 1u64 } else { cols }
                     if c1 > c0 {
-                        paint_span(mut v, PAD_X + c0.to_f32() * cw, y, (c1 - c0).to_f32() * cw, ch, ui.Color.srgb(90u8, 130u8, 220u8, 0.35))
+                        paint_span(mut v, pad_x + c0.to_f32() * cw, y, (c1 - c0).to_f32() * cw, ch, ui.Color.srgb(cur_rgb.r, cur_rgb.g, cur_rgb.b, 0.38))
                     }
                 }
             }
 
             // 3. Block cursor background, behind the glyph.
-            let cur_here: bool = has_cur && cur_row == r && cur_col < cols
-            if cur_here && cur_block {
-                paint_span(mut v, PAD_X + cur_col.to_f32() * cw, y, cw, ch, ui_col(cur_rgb))
+            let cur_here: bool = block_here && cur_row == r
+            if cur_here {
+                paint_span(mut v, pad_x + cur_col.to_f32() * cw, y, cw, ch, ui_col(cur_rgb))
             }
 
             // 4. Text runs.
@@ -223,20 +440,24 @@ priv fn draw(app: App, mut v: ui.View<u8>) {
                 if run.style.has_attr(vt.ATTR_DIM) {
                     fg = blend(fg, bg)
                 }
-                let x: f32 = PAD_X + run.start_col.to_f32() * cw
+                let face: u8 = face_of(run.style)
+                let x: f32 = pad_x + run.start_col.to_f32() * cw
                 let w: f32 = (run.end_col - run.start_col).to_f32() * cw
-                if cur_here && cur_block && !run.pinned && cur_col >= run.start_col && cur_col < run.end_col {
-                    let k: u64 = cur_col - run.start_col
+                let on_cursor: bool = cur_here && cur_col >= run.start_col && cur_col < run.end_col
+                let k: u64 = if cur_col >= run.start_col { cur_col - run.start_col } else { 0u64 }
+                if run.pinned {
+                    paint_pinned(mut v, run.text, x, y, cw, ch, ui_col(fg), face, pt, on_cursor, k, ui_col(base_bg))
+                } else if on_cursor {
                     let t: str = run.text
                     if k > 0u64 {
-                        paint_run_text(mut v, t[0..k], x, y, w, ch, ui_col(fg))
+                        paint_run_text(mut v, t[0..k], x, y, w, ch, ui_col(fg), face, pt)
                     }
-                    paint_run_text(mut v, t[k..(k + 1u64)], x + k.to_f32() * cw, y, cw, ch, ui_col(base_bg))
+                    paint_run_text(mut v, t[k..(k + 1u64)], x + k.to_f32() * cw, y, cw, ch, ui_col(base_bg), face, pt)
                     if k + 1u64 < t.len() {
-                        paint_run_text(mut v, t[(k + 1u64)..], x + (k + 1u64).to_f32() * cw, y, w, ch, ui_col(fg))
+                        paint_run_text(mut v, t[(k + 1u64)..], x + (k + 1u64).to_f32() * cw, y, w, ch, ui_col(fg), face, pt)
                     }
                 } else {
-                    paint_run_text(mut v, run.text, x, y, w, ch, ui_col(fg))
+                    paint_run_text(mut v, run.text, x, y, w, ch, ui_col(fg), face, pt)
                 }
                 if run.style.has_attr(vt.ATTR_UNDERLINE) {
                     paint_span(mut v, x, y + ch - 1.5, w, 1.5, ui_col(fg))
@@ -246,26 +467,46 @@ priv fn draw(app: App, mut v: ui.View<u8>) {
                 }
             }
 
-            // 5. Bar and underline cursors, above the glyph.
-            if cur_here && !cur_block {
-                let x: f32 = PAD_X + cur_col.to_f32() * cw
+            // 5. Bar, underline and unfocused cursors, above the glyph.
+            if cur_solid && !cur_block && cur_row == r && cur_col < cols {
+                let x: f32 = pad_x + cur_col.to_f32() * cw
                 if cur_bar {
                     paint_span(mut v, x, y, 2.0, ch, ui_col(cur_rgb))
                 } else {
                     paint_span(mut v, x, y + ch - 2.0, cw, 2.0, ui_col(cur_rgb))
                 }
             }
+            if cur_hollow && cur_row == r && cur_col < cols {
+                let x: f32 = pad_x + cur_col.to_f32() * cw
+                let t: f32 = 1.5
+                paint_span(mut v, x, y, cw, t, ui_col(cur_rgb))
+                paint_span(mut v, x, y + ch - t, cw, t, ui_col(cur_rgb))
+                paint_span(mut v, x, y, t, ch, ui_col(cur_rgb))
+                paint_span(mut v, x + cw - t, y, t, ch, ui_col(cur_rgb))
+            }
             r += 1u64
+        }
+
+        // 6. Scrollbar thumb, only while the viewport sits in the history.
+        let sb: u64 = snap.scroll.scrollback_len
+        let off: u64 = snap.scroll.viewport_offset
+        if sb > 0u64 && off > 0u64 {
+            let track_h: f32 = app.vh - pad_y * 2.0
+            let rows_f: f32 = snap.size.rows.to_f32()
+            let raw_h: f32 = track_h * rows_f / (rows_f + sb.to_f32())
+            let thumb_h: f32 = if raw_h < 24.0 { 24.0 } else { raw_h }
+            let span: f32 = if track_h > thumb_h { track_h - thumb_h } else { 0.0 }
+            let frac: f32 = off.to_f32() / sb.to_f32()
+            paint_span(mut v, app.vw - 8.0, pad_y + span * (1.0 - frac), 4.0, thumb_h, ui.Color.srgb(cur_rgb.r, cur_rgb.g, cur_rgb.b, 0.32))
         }
     }
 }
 
-
-priv fn metrics(sh: ui.Window) -> (f32, f32) needs { ui.WindowHost } {
-    let sample: f32 = sh.measure_text("MMMMMMMMMM", FONT_PT, ui.FACE_MONO, "")
+priv fn metrics(sh: ui.Window, conf: Conf) -> (f32, f32) needs { ui.WindowHost } {
+    let sample: f32 = sh.measure_text("MMMMMMMMMM", conf.font_pt, FACE_REGULAR, "")
     let cell_w: f32 = if std.f32.is_finite(sample) && sample >= 20.0 { sample / 10.0 } else { 7.8 }
-    let cell_h: f32 = match sh.font_metrics(FONT_PT, ui.FACE_MONO) {
-        .Some(fm) => if fm.valid() && fm.line_h() >= 8.0 { fm.line_h() * 1.12 } else { 18.0 },
+    let cell_h: f32 = match sh.font_metrics(conf.font_pt, FACE_REGULAR) {
+        .Some(fm) => if fm.valid() && fm.line_h() >= 8.0 { fm.line_h() * LINE_SCALE } else { 18.0 },
         .None => 18.0,
     }
     (cell_w, cell_h)
@@ -313,18 +554,37 @@ priv fn bench(path: str, rounds: u64) -> u8 needs { std.sys.Fs, std.sys.Clock, s
 }
 
 /// Renders a fixed screen offscreen and writes it as a PNG, so the painter can be checked
-/// without a display (`bloody --shot out.png`).
-priv fn shot(png: str) -> u8 needs { ui.WindowHost, std.sys.Stdio } {
-    let sh: ui.Window = ui.Window.open(WIN_W, WIN_H, "bloody", ui.tokens.Theme.Dark, ui.SurfaceMode.Headless {})
+/// without a display (`bloody --shot out.png`). It honours the config file, so `HOME` picks the
+/// theme and font.
+priv fn shot(png: str) -> u8 needs { ui.WindowHost, std.sys.Stdio, std.sys.Fs, std.sys.Env } {
+    let (family, conf) = load_conf()
+    let sh: ui.Window = ui.Window.open(WIN_W, WIN_H, "bloody", if conf.bone { ui.tokens.Theme.Light } else { ui.tokens.Theme.Dark }, ui.SurfaceMode.Headless {})
     if !sh.is_open() {
         std.sys.Stdio.eprintln("bloody: cannot open a headless window")
         return 1u8
     }
-    let (cell_w, cell_h) = metrics(sh)
-    let cols: u64 = grid_dim(WIN_W - PAD_X * 2.0, cell_w, 2u64)
-    let rows: u64 = grid_dim(WIN_H - PAD_Y * 2.0, cell_h, 1u64)
-    let app: App = App { term: vt.Terminal.new(rows, cols), snap: vt.Snapshot.empty(), cell_w, cell_h }
-    app.term.feed_str("\x1b[1;32mhello\x1b[0m from \x1b[38;5;39mvt\x1b[0m\r\nplain text line\r\n\x1b[7mreverse\x1b[0m \x1b[4munderline\x1b[0m \x1b[2mdim\x1b[0m\r\n\x1b[41;97m red bg \x1b[0m\r\n")
+    bind_faces(mut sh, family)
+    let (cell_w, cell_h) = metrics(sh, conf)
+    let cols: u64 = grid_dim(WIN_W - conf.pad_x * 2.0, cell_w, 2u64)
+    let rows: u64 = grid_dim(WIN_H - conf.pad_y * 2.0, cell_h, 1u64)
+    let app: App = App {
+        term: new_terminal(rows, cols, conf),
+        snap: vt.Snapshot.empty(),
+        conf,
+        cell_w,
+        cell_h,
+        vw: WIN_W,
+        vh: WIN_H,
+        focused: true,
+        blink_on: true,
+    }
+    app.term.feed_str("\x1b[1;32mbloody\x1b[0m \x1b[2m0.1\x1b[0m  \x1b[38;5;39mvt\x1b[0m + \x1b[3mpty\x1b[0m + \x1b[1;3mui\x1b[0m\r\n")
+    app.term.feed_str("\x1b[1mbold\x1b[0m \x1b[3mitalic\x1b[0m \x1b[1;3mbold italic\x1b[0m plain \x1b[2mdim\x1b[0m \x1b[4munderline\x1b[0m \x1b[9mstrike\x1b[0m\r\n")
+    app.term.feed_str("\x1b[31mred\x1b[0m \x1b[32mgreen\x1b[0m \x1b[33myellow\x1b[0m \x1b[34mblue\x1b[0m \x1b[35mmagenta\x1b[0m \x1b[36mcyan\x1b[0m\r\n")
+    app.term.feed_str("\x1b[91mbright red\x1b[0m \x1b[92mbright green\x1b[0m \x1b[93mbright yellow\x1b[0m \x1b[94mbright blue\x1b[0m\r\n")
+    app.term.feed_str("\x1b[7mreverse\x1b[0m \x1b[41;97m red bg \x1b[0m \x1b[48;5;236m 236 \x1b[0m\r\n")
+    app.term.feed_str("wide: \x1b[36m日本語\x1b[0m テキスト and latin again\r\n")
+    app.term.feed_str("\x1b[38;2;226;59;46mtruecolour\x1b[0m \x1b[38;2;125;163;107m#7DA36B\x1b[0m\r\n")
     app.term.snapshot_into(mut app.snap)
     let scene: ui.Scene<u8> = ui.Scene.open<u8>(512u64, WIN_W, WIN_H)
     scene.invalidate()
@@ -342,16 +602,18 @@ priv fn shot(png: str) -> u8 needs { ui.WindowHost, std.sys.Stdio } {
     0u8
 }
 
-priv fn run() -> u8 needs { ui.WindowHost, pty.PtySys, std.os.Libc, std.sys.Env, std.sys.Stdio } {
-    let sh: ui.Window = ui.Window.open(WIN_W, WIN_H, "bloody", ui.tokens.Theme.Dark, ui.SurfaceMode.Standard {})
+priv fn run() -> u8 needs { ui.WindowHost, pty.PtySys, std.os.Libc, std.sys.Env, std.sys.Stdio, std.sys.Fs, std.sys.Clock } {
+    let (family, conf) = load_conf()
+    let sh: ui.Window = ui.Window.open(WIN_W, WIN_H, "bloody", if conf.bone { ui.tokens.Theme.Light } else { ui.tokens.Theme.Dark }, ui.SurfaceMode.Standard {})
     if !sh.is_open() {
         std.sys.Stdio.eprintln("bloody: cannot open a window")
         return 1u8
     }
+    bind_faces(mut sh, family)
 
-    let (cell_w, cell_h) = metrics(sh)
-    let cols: u64 = grid_dim(WIN_W - PAD_X * 2.0, cell_w, 2u64)
-    let rows: u64 = grid_dim(WIN_H - PAD_Y * 2.0, cell_h, 1u64)
+    let (cell_w, cell_h) = metrics(sh, conf)
+    let cols: u64 = grid_dim(WIN_W - conf.pad_x * 2.0, cell_w, 2u64)
+    let rows: u64 = grid_dim(WIN_H - conf.pad_y * 2.0, cell_h, 1u64)
 
     let shell: str = std.sys.Env.var("SHELL") ?? "/bin/zsh"
     let env_set: Vec<(str, str)> = Vec.new<(str, str)>()
@@ -396,13 +658,24 @@ priv fn run() -> u8 needs { ui.WindowHost, pty.PtySys, std.os.Libc, std.sys.Env,
     let tx: std.bytes.Bytes = std.bytes.Bytes.new()
     let tx_off: u64 = 0u64
     let evs: Vec<vt.Event> = Vec.new<vt.Event>()
-    let app: App = App { term: vt.Terminal.new(rows, cols), snap: vt.Snapshot.empty(), cell_w, cell_h }
+    let app: App = App {
+        term: new_terminal(rows, cols, conf),
+        snap: vt.Snapshot.empty(),
+        conf,
+        cell_w,
+        cell_h,
+        vw: WIN_W,
+        vh: WIN_H,
+        focused: true,
+        blink_on: true,
+    }
 
     let dirty: bool = true
     let open: bool = true
     let dragging: bool = false
     let sel_anchor: vt.AbsPoint = vt.AbsPoint.new(0u64, 0u64)
     let scroll_accum: f32 = 0.0
+    let last_blink: u64 = std.sys.Clock.now()
 
     while open && sh.is_open() {
         // Flush queued writes; the pty is non-blocking, so a full buffer just waits for the next turn.
@@ -444,6 +717,8 @@ priv fn run() -> u8 needs { ui.WindowHost, pty.PtySys, std.os.Libc, std.sys.Env,
                     app.term.feed(rx.view_of())
                     rx.clear()
                     dirty = true
+                    app.blink_on = true
+                    last_blink = std.sys.Clock.now()
                     reads += 1u64
                 },
                 .Err(err) => {
@@ -453,6 +728,14 @@ priv fn run() -> u8 needs { ui.WindowHost, pty.PtySys, std.os.Libc, std.sys.Env,
                     break
                 },
             }
+        }
+
+        // Cursor blink: a solid cursor while output or typing is happening, then a slow pulse.
+        let now: u64 = std.sys.Clock.now()
+        if app.conf.blink && app.focused && now - last_blink >= BLINK_NS {
+            app.blink_on = !app.blink_on
+            last_blink = now
+            dirty = true
         }
 
         if dirty {
@@ -485,11 +768,19 @@ priv fn run() -> u8 needs { ui.WindowHost, pty.PtySys, std.os.Libc, std.sys.Env,
                 }
             } else if ev.kind == ui.engine.EV_QUIT {
                 open = false
+            } else if ev.kind == ui.engine.EV_FOCUS {
+                app.focused = true
+                dirty = true
+            } else if ev.kind == ui.engine.EV_BLUR {
+                app.focused = false
+                dirty = true
             } else if ev.kind == ui.engine.EV_RESIZE {
                 let w_pt: f32 = ev.a.to_f32() / 16.0
                 let h_pt: f32 = ev.b.to_f32() / 16.0
-                let nc: u64 = grid_dim(w_pt - PAD_X * 2.0, cell_w, 2u64)
-                let nr: u64 = grid_dim(h_pt - PAD_Y * 2.0, cell_h, 1u64)
+                app.vw = w_pt
+                app.vh = h_pt
+                let nc: u64 = grid_dim(w_pt - app.conf.pad_x * 2.0, cell_w, 2u64)
+                let nr: u64 = grid_dim(h_pt - app.conf.pad_y * 2.0, cell_h, 1u64)
                 if nc != app.term.cols() || nr != app.term.rows() {
                     app.term.resize(nr, nc)
                     try {
@@ -501,8 +792,8 @@ priv fn run() -> u8 needs { ui.WindowHost, pty.PtySys, std.os.Libc, std.sys.Env,
                             0u8
                         },
                     }
-                    dirty = true
                 }
+                dirty = true
             } else if ev.kind == ui.engine.EV_KEY {
                 let mods: vt.KeyMods = mods_of(ev.mods)
                 let chord: bool = mods.ctrl || mods.alt || mods.super_key
@@ -526,6 +817,8 @@ priv fn run() -> u8 needs { ui.WindowHost, pty.PtySys, std.os.Libc, std.sys.Env,
                         tx.push_bytes(out.view_of())
                     }
                 }
+                app.blink_on = true
+                last_blink = std.sys.Clock.now()
             } else if ev.kind == ui.engine.EV_TEXT {
                 if (ev.mods & MOD_CMD) == 0u32 && ev.b > 31i32 && ev.b != 127i32 && ev.b <= 0x10FFFFi32
                     && (ev.b < 0xD800i32 || ev.b > 0xDFFFi32) {
@@ -537,6 +830,8 @@ priv fn run() -> u8 needs { ui.WindowHost, pty.PtySys, std.os.Libc, std.sys.Env,
                     }, vt.OptionAsAlt.None)
                     tx.push_bytes(out.view_of())
                 }
+                app.blink_on = true
+                last_blink = std.sys.Clock.now()
             } else if ev.kind == ui.engine.EV_SCROLL {
                 scroll_accum += (ev.b.to_f32() / 16.0) / cell_h
                 let lines: i64 = scroll_accum.to_i64()
@@ -580,8 +875,8 @@ priv fn run() -> u8 needs { ui.WindowHost, pty.PtySys, std.os.Libc, std.sys.Env,
             } else if ev.kind == ui.engine.EV_DOWN || ev.kind == ui.engine.EV_UP || ev.kind == ui.engine.EV_MOVE {
                 let x: f32 = ev.a.to_f32() / 16.0
                 let y: f32 = ev.b.to_f32() / 16.0
-                let col: u64 = grid_dim(x - PAD_X, cell_w, 0u64)
-                let row: u64 = grid_dim(y - PAD_Y, cell_h, 0u64)
+                let col: u64 = grid_dim(x - app.conf.pad_x, cell_w, 0u64)
+                let row: u64 = grid_dim(y - app.conf.pad_y, cell_h, 0u64)
                 let modes: vt.Modes = app.term.modes()
                 if !(modes.mouse_tracking is vt.MouseTracking.None) {
                     let action: vt.MouseAction = if ev.kind == ui.engine.EV_DOWN {
@@ -680,4 +975,14 @@ test "key_of maps host key ids" {
     assert key_of(ui.engine.HOST_KEY_ENTER, vt.KeyMods.none()) is .Some(vt.Key.Enter)
     assert key_of(ui.engine.HOST_KEY_F5, vt.KeyMods.none()) is .Some(vt.Key.F(5u8))
     assert key_of(0i32, vt.KeyMods.none()) is .None
+}
+
+test "conf_apply reads keys and ignores junk" {
+    let c: Conf = conf_apply(default_conf(), "font-size", "15")
+    assert c.font_pt == 15.0
+    assert conf_apply(c, "cursor", "bar").cursor is vt.CursorShape.Bar
+    assert conf_apply(c, "font-size", "nonsense").font_pt == 15.0
+    assert conf_apply(c, "unknown", "x").font_pt == 15.0
+    assert conf_apply(c, "theme", "bone").bone
+    assert !(conf_apply(c, "theme", "blood").bone)
 }
