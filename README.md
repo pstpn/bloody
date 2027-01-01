@@ -69,7 +69,7 @@ macOS 27.0.1, Apple silicon, Blood 0.0.28, `blood build --release --opt 3 --lto 
 
 | | bloody |
 |---|---|
-| binary | 2.37 MB, single file |
+| binary | 2.40 MB, single file |
 | parser + grid throughput | 360 MB/s (24 MB of coloured output, one thread, no GPU) |
 | memory at rest (`footprint`, shell idle) | 25 MB |
 | start → window + first frame | 40–50 ms (`--shot`, headless) |

@@ -26,7 +26,7 @@ Budgets v0 was built against, all currently met:
 
 | Budget | Target | Measured |
 |---|---|---|
-| binary | under 3 MB | 2.37 MB |
+| binary | under 3 MB | 2.40 MB |
 | memory at rest | under 30 MB | 25 MB |
 | parse + grid | over 300 MB/s | 360 MB/s |
 | start to first frame | under 60 ms | 40–50 ms |
