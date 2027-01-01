@@ -72,8 +72,7 @@ and kitty transfer C, which would cost binary size and memory for features v0 do
 `ui.app` is not a dependency either, because it can only provide `ui.WindowHost` when nothing
 else in the workspace depends on it.
 
-Not in v0: tabs, splits, a config file, themes, bold and italic faces, wide-glyph pinning,
-cursor blink, a scrollbar, search, hyperlinks, IME preedit, kitty graphics, remote sessions.
+Not in v0: tabs, splits, hyperlinks, IME preedit, keybindings, kitty graphics, remote sessions.
 
 ## Bloody's own numbers, and what they cover
 

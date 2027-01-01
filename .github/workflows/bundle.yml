@@ -1,7 +1,6 @@
 name: bundle
 
-# Builds and signs dist/bloody.app. Needs a macOS runner: on this account macOS jobs are
-# cancelled before they start, so this workflow is manual and tag-driven only.
+# Builds and signs dist/bloody.app on a macOS runner. Manual or tag-driven only.
 on:
   workflow_dispatch:
   push:

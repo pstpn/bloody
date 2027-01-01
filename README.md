@@ -2,8 +2,8 @@
 
 A small, fast terminal for macOS, written in [Blood](https://github.com/anomalyco/blood).
 
-One window, one shell, no configuration file, no tabs, no network stack. `vt` parses,
-`pty` spawns, `ui` draws with Metal. The whole app is one 988-line file.
+One window, one shell, no tabs, no network stack. `vt` parses, `pty` spawns, `ui` draws with
+Metal. The whole app is one file.
 
 ## Install
 
@@ -41,7 +41,6 @@ blood build bloody.main -o bloody --release --opt 3 --lto thin
 | Cmd+F | find in the scrollback: Enter or Cmd+G next match, Shift+Cmd+G previous, Esc closes |
 | Cmd+V in the find field | paste into the query |
 | middle click | paste |
-| Cmd+F | find in the scrollback; Enter jumps to the next match, Esc closes |
 | resize the window | the shell is resized with it |
 
 The shell is `$SHELL`, or `/bin/zsh`. `TERM=xterm-256color`, `COLORTERM=truecolor`.
@@ -111,7 +110,8 @@ shell ──pty──▶ vt.Terminal.feed ──▶ vt.Snapshot ──▶ ui.Sce
 | `docs/analysis.md` | the analogues, the comparison, what bloody takes from each |
 | `docs/plan.md` | what v0 has, what comes next, what stays out |
 | `scripts/bundle.sh` | builds `dist/bloody.app` |
-| `.github/workflows/ci.yml` | check, lint, test, release build, bundle on every push |
+| `.github/workflows/ci.yml` | check, lint, test on every push |
+| `.github/workflows/bundle.yml` | builds and signs `dist/bloody.app` on a tag or manually |
 
 ## Development
 
