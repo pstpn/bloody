@@ -1,12 +1,33 @@
-# bloody
+<p align="center">
+  <img src="assets/logo.png" alt="bloody logo" width="128" height="128">
+</p>
 
-[![CI](https://github.com/pstpn/bloody/actions/workflows/ci.yml/badge.svg)](https://github.com/pstpn/bloody/actions/workflows/ci.yml)
-[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
+<h1 align="center">bloody</h1>
+
+<p align="center">
+  <a href="https://github.com/pstpn/bloody/actions/workflows/ci.yml"><img src="https://github.com/pstpn/bloody/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
+  <a href="https://github.com/pstpn/bloody/releases"><img src="https://img.shields.io/github/v/release/pstpn/bloody?include_prereleases" alt="Release"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue.svg" alt="License: MIT"></a>
+  <img src="https://img.shields.io/badge/platform-macOS-lightgrey.svg" alt="Platform: macOS">
+  <img src="https://img.shields.io/badge/Blood-0.0.28-orange.svg" alt="Blood 0.0.28">
+  <a href="https://github.com/pstpn/bloody/stargazers"><img src="https://img.shields.io/github/stars/pstpn/bloody?style=flat&logo=github" alt="GitHub stars"></a>
+</p>
 
 A small, fast terminal for macOS, written in [Blood](https://github.com/anomalyco/blood).
 
 One window, tabs, no network stack. `vt` parses, `pty` spawns, `ui` draws with Metal. The
 whole app is one file.
+
+![bloody demo](assets/demo.gif)
+
+## Features
+
+| Feature | Screenshot |
+|---|---|
+| **Scrollback search** — Cmd+F, match highlights and a counter, Enter / Cmd+G and Shift+Cmd+G to step, Cmd+V in the field, Esc to close | ![scrollback search](assets/screen-search.png) |
+| **Quick-select hints** — Cmd+Shift+H labels URLs and git SHAs, press the letter to copy | ![quick-select hints](assets/screen-hints.png) |
+| **Tabs** — Cmd+T, Cmd+W, Cmd+Shift+[ / ], click to switch; one pty and scrollback per tab | ![tabs](assets/screen-tabs.png) |
+| **Two themes** — `blood` (dark) and `bone` (light), selected in the config file | ![bone theme](assets/screen-bone.png) |
 
 ## Install
 
@@ -143,3 +164,13 @@ Security issues should go through [SECURITY.md](SECURITY.md), not public issues.
 ## License
 
 MIT. See [LICENSE](LICENSE).
+
+## Star History
+
+<a href="https://www.star-history.com/#pstpn/bloody&Date">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="https://api.star-history.com/svg?repos=pstpn/bloody&type=Date&theme=dark" />
+    <source media="(prefers-color-scheme: light)" srcset="https://api.star-history.com/svg?repos=pstpn/bloody&type=Date" />
+    <img alt="Star History Chart" src="https://api.star-history.com/svg?repos=pstpn/bloody&type=Date" />
+  </picture>
+</a>
