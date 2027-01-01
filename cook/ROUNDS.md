@@ -184,3 +184,38 @@ Open for round 7:
 - The round 5 critic has not reported yet; its findings still have to be folded in.
 - Wide glyphs ~1 pt left of centre, curly underline is a zigzag, bone `b.white` 3.1:1.
 - Tabs, splits, hyperlinks, IME preedit, keybindings and a latency harness are not built.
+
+## Round 7 — separable ramps, underlines off the baseline, cursor on the font box
+
+Critic on round 5 (fresh context, five r05 stills): palette 4 (bone), type 5 (scrolled), layout 5
+(scrolled), detail 4 (bone), restraint 4 (bone). Verdict: it reads as a designed terminal, but it
+is not yet precise; the single most valuable change was to make all sixteen ANSI colours separable.
+
+Fixed:
+- Dark ramp rebuilt as a contrast ladder: 0 `#82797a`, 7 `#cfc5bf`, 8 `#b3aaa8`, 15 `#fbf6f1`,
+  fg `#e2d8d1`. `black` is no longer a hole and `b.black` no longer a smear.
+- Bone ramp: 0 `#3b3032` (was identical to the foreground), 1 `#8a4a40`, 9 `#9c3a2e`,
+  15 `#5f5755` (inverts the bright/normal order).
+- Dim blends 0.35 in both themes.
+- Double underline rules moved to `uy` and `uy + 2.0`; curly alternates `uy` and `uy + 1.0`;
+  dashed fits its period to the run width, so no runt dashes.
+- Cursor drawn on the font's ascent + descent box, snapped to device pixels; the hollow state
+  uses the same outer box with a 1 pt stroke in `blend(cur_rgb, base_bg, 0.4)`.
+- Grid centred in the padded viewport through `grid_origin`; mouse mapping uses the same origin.
+- Scrollbar thumb tinted into the family (`#4d4143`).
+
+Verified by the critic as not bugs: the cursor is exactly one cell in both themes; the hollow
+cursor's outer box matches the solid one; blink-off leaves no residue; CJK glyphs occupy exactly
+two cells; row pitch is an exact 36 px dark and 38 px bone; underline and strike span exactly
+their words; nothing is clipped; the thumb overlaps no content.
+
+Deliberately not done: CJK Medium weight (needs a CJK font binding) and per-theme cursor reds.
+
+Stills: `cook/stills/r07/{blood,bone,scrolled,unfocused,blinkoff,search}.png`. Blood and bone
+inspected: sixteen separable colours in both themes, underlines clear of the glyphs, cursor on
+the font box, centred grid.
+
+Open for round 8:
+- The window title is empty in `/tmp/winlist` since round 5, although the `.Title` event arrives
+  and `sh.set_title` is called; suspects are `sh.pixel_size()` in `metrics()` and `bind_faces`.
+- Wide glyphs sit about 1 pt left of their two-cell centre.
