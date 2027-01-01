@@ -18,7 +18,8 @@ priv const LINE_SCALE: f32 = 1.18
 priv const EV_PTY: u32 = 0x4002u32
 priv const EVENT_CAP: u64 = 256u64
 priv const READ_CAP: u64 = 262144u64
-priv const MAX_READS: u64 = 16u64
+priv const MAX_READS: u64 = 4096u64
+priv const FRAME_NS: u64 = 16000000u64
 priv const BLINK_NS: u64 = 530000000u64
 priv const MATCH_CAP: u64 = 2048u64
 priv const MOD_CMD: u32 = 1u32
@@ -1157,6 +1158,7 @@ priv fn run() -> u8 needs { ui.WindowHost, pty.PtySys, std.os.Libc, std.sys.Env,
     let sel_anchor: vt.AbsPoint = vt.AbsPoint.new(0u64, 0u64)
     let scroll_accum: f32 = 0.0
     let last_blink: u64 = std.sys.Clock.now()
+    let last_present: u64 = 0u64
 
     while open && sh.is_open() {
         // Flush queued writes for every tab; the pty is non-blocking, so a full buffer waits.
@@ -1192,6 +1194,7 @@ priv fn run() -> u8 needs { ui.WindowHost, pty.PtySys, std.os.Libc, std.sys.Env,
         let di: u64 = 0u64
         while di < ios.len() {
             let reads: u64 = 0u64
+            let spins: u64 = 0u64
             let eof: bool = false
             while reads < MAX_READS {
                 let got: std.Result<u64, std.sys.IoError> = try {
@@ -1205,21 +1208,39 @@ priv fn run() -> u8 needs { ui.WindowHost, pty.PtySys, std.os.Libc, std.sys.Env,
                             eof = true
                             break
                         }
-                        app.tabs[di].term.feed(rx.view_of())
-                        rx.clear()
-                        if di == app.active {
-                            dirty = true
-                            app.blink_on = true
-                            last_blink = std.sys.Clock.now()
-                        }
                         reads += 1u64
+                        if rx.len() >= READ_CAP {
+                            app.tabs[di].term.feed(rx.view_of())
+                            rx.clear()
+                            if di == app.active {
+                                dirty = true
+                                app.blink_on = true
+                                last_blink = std.sys.Clock.now()
+                            }
+                        }
                     },
                     .Err(err) => {
                         if !(err.kind is std.sys.IoKind.WouldBlock) {
                             eof = true
+                            break
+                        }
+                        // macOS hands out one pty buffer (about 1 KiB) per read. Retry a little
+                        // before yielding to the window loop, or a flood moves 1 KiB per frame.
+                        if reads > 0u64 && spins < 2048u64 && rx.len() < READ_CAP {
+                            spins += 1u64
+                            continue
                         }
                         break
                     },
+                }
+            }
+            if rx.len() > 0u64 {
+                app.tabs[di].term.feed(rx.view_of())
+                rx.clear()
+                if di == app.active {
+                    dirty = true
+                    app.blink_on = true
+                    last_blink = std.sys.Clock.now()
                 }
             }
             if eof {
@@ -1269,7 +1290,8 @@ priv fn run() -> u8 needs { ui.WindowHost, pty.PtySys, std.os.Libc, std.sys.Env,
             dirty = true
         }
 
-        if dirty {
+        let due: bool = dirty && (last_present == 0u64 || now - last_present >= FRAME_NS)
+        if due {
             let ei: u64 = 0u64
             while ei < app.tabs.len() {
                 evs.clear()
@@ -1290,6 +1312,7 @@ priv fn run() -> u8 needs { ui.WindowHost, pty.PtySys, std.os.Libc, std.sys.Env,
             // `step_host_with` lays out and encodes; nothing reaches the window until it is presented.
             let _ = sh.present(mut scene, kind, app.focused)
             dirty = false
+            last_present = now
         }
 
         let pending: bool = false
@@ -1300,7 +1323,7 @@ priv fn run() -> u8 needs { ui.WindowHost, pty.PtySys, std.os.Libc, std.sys.Env,
             }
             pi += 1u64
         }
-        let wait_ms: u64 = if dirty { 0u64 } else if pending { 1u64 } else { 100u64 }
+        let wait_ms: u64 = if dirty { 1u64 } else if pending { 1u64 } else { 100u64 }
         let into: [ui.engine.HostEvent] = std.buf.slice_mut<ui.engine.HostEvent>(mut ev_buf, 0u64, EVENT_CAP)
         let count: u64 = sh.poll(wait_ms, mut into)
         let i: u64 = 0u64
