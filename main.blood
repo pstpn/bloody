@@ -44,6 +44,8 @@ struct App {
     conf: Conf,
     cell_w: f32,
     cell_h: f32,
+    cur_h: f32,
+    scale: f32,
     vw: f32,
     vh: f32,
     focused: bool,
@@ -149,12 +151,12 @@ priv fn rgb(r: u8, g: u8, b: u8) -> vt.Rgb {
 priv fn palette_blood() -> vt.Palette {
     vt.Palette {
         base_ansi: [
-            rgb(0x6Bu8, 0x5Fu8, 0x61u8), rgb(0xA8u8, 0x44u8, 0x3Bu8), rgb(0x7Du8, 0xA3u8, 0x6Bu8), rgb(0xD7u8, 0xA2u8, 0x45u8),
-            rgb(0x6Du8, 0x8Fu8, 0xB5u8), rgb(0xB0u8, 0x67u8, 0x8Fu8), rgb(0x62u8, 0xA3u8, 0x9Cu8), rgb(0xC9u8, 0xBFu8, 0xB9u8),
-            rgb(0x8Cu8, 0x83u8, 0x82u8), rgb(0xC4u8, 0x6Au8, 0x60u8), rgb(0x9Cu8, 0xC4u8, 0x89u8), rgb(0xEBu8, 0xC0u8, 0x6Bu8),
-            rgb(0x8Fu8, 0xADu8, 0xCFu8), rgb(0xD1u8, 0x89u8, 0xB2u8), rgb(0x84u8, 0xC2u8, 0xBBu8), rgb(0xF6u8, 0xEFu8, 0xEAu8),
+            rgb(0x82u8, 0x79u8, 0x7Au8), rgb(0xA8u8, 0x44u8, 0x3Bu8), rgb(0x7Du8, 0xA3u8, 0x6Bu8), rgb(0xD7u8, 0xA2u8, 0x45u8),
+            rgb(0x6Du8, 0x8Fu8, 0xB5u8), rgb(0xB0u8, 0x67u8, 0x8Fu8), rgb(0x62u8, 0xA3u8, 0x9Cu8), rgb(0xCFu8, 0xC5u8, 0xBFu8),
+            rgb(0xB3u8, 0xAAu8, 0xA8u8), rgb(0xC4u8, 0x6Au8, 0x60u8), rgb(0x9Cu8, 0xC4u8, 0x89u8), rgb(0xEBu8, 0xC0u8, 0x6Bu8),
+            rgb(0x8Fu8, 0xADu8, 0xCFu8), rgb(0xD1u8, 0x89u8, 0xB2u8), rgb(0x84u8, 0xC2u8, 0xBBu8), rgb(0xFBu8, 0xF6u8, 0xF1u8),
         ],
-        base_fg: rgb(0xE9u8, 0xE1u8, 0xDCu8),
+        base_fg: rgb(0xE2u8, 0xD8u8, 0xD1u8),
         base_bg: rgb(0x12u8, 0x09u8, 0x0Bu8),
         base_cursor: rgb(0xE2u8, 0x3Bu8, 0x2Eu8),
         overrides: Vec.new<Option<vt.Rgb>>(),
@@ -168,10 +170,10 @@ priv fn palette_blood() -> vt.Palette {
 priv fn palette_bone() -> vt.Palette {
     vt.Palette {
         base_ansi: [
-            rgb(0x24u8, 0x1Au8, 0x1Cu8), rgb(0x8Eu8, 0x3Au8, 0x30u8), rgb(0x3Fu8, 0x6Bu8, 0x2Eu8), rgb(0x7Eu8, 0x5Au8, 0x0Cu8),
+            rgb(0x3Bu8, 0x30u8, 0x32u8), rgb(0x8Au8, 0x4Au8, 0x40u8), rgb(0x3Fu8, 0x6Bu8, 0x2Eu8), rgb(0x7Eu8, 0x5Au8, 0x0Cu8),
             rgb(0x2Cu8, 0x5Au8, 0x8Cu8), rgb(0x7Au8, 0x2Fu8, 0x5Cu8), rgb(0x26u8, 0x68u8, 0x5Fu8), rgb(0x6Eu8, 0x66u8, 0x64u8),
-            rgb(0x4Au8, 0x42u8, 0x44u8), rgb(0xA8u8, 0x49u8, 0x3Cu8), rgb(0x27u8, 0x50u8, 0x1Au8), rgb(0x5Cu8, 0x3Au8, 0x00u8),
-            rgb(0x16u8, 0x35u8, 0x5Eu8), rgb(0x4Au8, 0x18u8, 0x38u8), rgb(0x14u8, 0x42u8, 0x3Cu8), rgb(0x8Au8, 0x82u8, 0x80u8),
+            rgb(0x4Au8, 0x42u8, 0x44u8), rgb(0x9Cu8, 0x3Au8, 0x2Eu8), rgb(0x27u8, 0x50u8, 0x1Au8), rgb(0x5Cu8, 0x3Au8, 0x00u8),
+            rgb(0x16u8, 0x35u8, 0x5Eu8), rgb(0x4Au8, 0x18u8, 0x38u8), rgb(0x14u8, 0x42u8, 0x3Cu8), rgb(0x5Fu8, 0x57u8, 0x55u8),
         ],
         base_fg: rgb(0x24u8, 0x1Au8, 0x1Cu8),
         base_bg: rgb(0xEFu8, 0xE7u8, 0xE0u8),
@@ -239,7 +241,7 @@ priv fn blend(a: vt.Rgb, b: vt.Rgb, k: f32) -> vt.Rgb {
 
 /// The scrollbar thumb is deliberately not the accent colour: the cursor owns the red.
 priv fn thumb_rgb(bone: bool) -> vt.Rgb {
-    if bone { rgb(0xB8u8, 0xABu8, 0xA5u8) } else { rgb(0x4Au8, 0x43u8, 0x45u8) }
+    if bone { rgb(0xB8u8, 0xABu8, 0xA5u8) } else { rgb(0x4Du8, 0x41u8, 0x43u8) }
 }
 
 priv fn mods_of(bits: u32) -> vt.KeyMods {
@@ -367,6 +369,25 @@ priv fn paint_pinned(
     }
 }
 
+/// Snaps a point to whole device pixels, so boxes land on the grid the host rasterises on.
+priv fn snap_lo(v: f32, dpx: f32) -> f32 {
+    (v * dpx).to_u64().to_f32() / dpx
+}
+
+priv fn snap_hi(v: f32, dpx: f32) -> f32 {
+    (v * dpx + 0.5).to_u64().to_f32() / dpx
+}
+
+/// Centres the grid in the padded viewport, so the slack is split evenly instead of pooling
+/// under the last row.
+priv fn grid_origin(vw: f32, vh: f32, cols: u64, rows: u64, cw: f32, ch: f32, conf: Conf) -> (f32, f32) {
+    let ex: f32 = vw - conf.pad_x * 2.0 - cols.to_f32() * cw
+    let ey: f32 = vh - conf.pad_y * 2.0 - rows.to_f32() * ch
+    let ox: f32 = conf.pad_x + if ex > 0.0 { ex * 0.5 } else { 0.0 }
+    let oy: f32 = conf.pad_y + if ey > 0.0 { ey * 0.5 } else { 0.0 }
+    (ox, oy)
+}
+
 priv fn draw(app: App, mut v: ui.View<u8>) {
     let term: vt.Terminal = app.term
     let snap: vt.Snapshot = app.snap
@@ -381,6 +402,10 @@ priv fn draw(app: App, mut v: ui.View<u8>) {
     let cur_rgb: vt.Rgb = term.palette_color(.Cursor)
     let n: u64 = snap.rows.len()
     let cols: u64 = snap.size.cols
+    let dpx: f32 = if app.scale > 0.0 { app.scale } else { 1.0 }
+    let cur_h: f32 = if app.cur_h > 0.0 && app.cur_h < ch { app.cur_h } else { ch }
+    let cur_dy: f32 = (ch - cur_h) * 0.5
+    let (ox, oy) = grid_origin(app.vw, app.vh, cols, n, cw, ch, conf)
     let top: u64 = if snap.scroll.viewport_offset >= snap.scroll.scrollback_len {
         0u64
     } else {
@@ -415,17 +440,17 @@ priv fn draw(app: App, mut v: ui.View<u8>) {
         let r: u64 = 0u64
         while r < n {
             let row: vt.RowSnapshot = snap.rows[r]
-            let y: f32 = pad_y + r.to_f32() * ch
+            let y: f32 = oy + r.to_f32() * ch
 
             // 1. Background spans and reverse-video runs.
             for span in row.bg_spans {
                 if span.end_col > span.start_col {
-                    paint_span(mut v, pad_x + span.start_col.to_f32() * cw, y, (span.end_col - span.start_col).to_f32() * cw, ch, ui_col(rgb_of(term, span.color, base_bg)))
+                    paint_span(mut v, ox + span.start_col.to_f32() * cw, y, (span.end_col - span.start_col).to_f32() * cw, ch, ui_col(rgb_of(term, span.color, base_bg)))
                 }
             }
             for run in row.runs {
                 if run.end_col > run.start_col && run.style.has_attr(vt.ATTR_REVERSE) {
-                    paint_span(mut v, pad_x + run.start_col.to_f32() * cw, y, (run.end_col - run.start_col).to_f32() * cw, ch, ui_col(rgb_of(term, run.style.fg(), base_fg)))
+                    paint_span(mut v, ox + run.start_col.to_f32() * cw, y, (run.end_col - run.start_col).to_f32() * cw, ch, ui_col(rgb_of(term, run.style.fg(), base_fg)))
                 }
             }
 
@@ -437,7 +462,7 @@ priv fn draw(app: App, mut v: ui.View<u8>) {
                     let c0: u64 = if abs == a.abs_row { a.col } else { 0u64 }
                     let c1: u64 = if abs == b.abs_row { b.col + 1u64 } else { cols }
                     if c1 > c0 {
-                        paint_span(mut v, pad_x + c0.to_f32() * cw, y, (c1 - c0).to_f32() * cw, ch, ui.Color.srgb(cur_rgb.r, cur_rgb.g, cur_rgb.b, 0.38))
+                        paint_span(mut v, ox + c0.to_f32() * cw, y, (c1 - c0).to_f32() * cw, ch, ui.Color.srgb(cur_rgb.r, cur_rgb.g, cur_rgb.b, 0.38))
                     }
                 }
             }
@@ -452,7 +477,7 @@ priv fn draw(app: App, mut v: ui.View<u8>) {
                     let m: vt.SearchMatch = app.matches[mi]
                     if m.abs_row == abs_row && m.end_col > m.start_col {
                         let alpha: f32 = if mi == app.cur { 0.85 } else { 0.42 }
-                        paint_span(mut v, pad_x + m.start_col.to_f32() * cw, y, (m.end_col - m.start_col).to_f32() * cw, ch, ui.Color.srgb(thumb.r, thumb.g, thumb.b, alpha))
+                        paint_span(mut v, ox + m.start_col.to_f32() * cw, y, (m.end_col - m.start_col).to_f32() * cw, ch, ui.Color.srgb(thumb.r, thumb.g, thumb.b, alpha))
                     }
                     mi += 1u64
                 }
@@ -461,7 +486,9 @@ priv fn draw(app: App, mut v: ui.View<u8>) {
             // 3. Block cursor background, behind the glyph.
             let cur_here: bool = block_here && cur_row == r
             if cur_here {
-                paint_span(mut v, pad_x + cur_col.to_f32() * cw, y, cw, ch, ui_col(cur_rgb))
+                let x0: f32 = snap_lo(ox + cur_col.to_f32() * cw, dpx)
+                let x1: f32 = snap_hi(ox + (cur_col.to_f32() + 1.0) * cw, dpx)
+                paint_span(mut v, x0, y + cur_dy, x1 - x0, cur_h, ui_col(cur_rgb))
             }
 
             // 4. Text runs.
@@ -475,10 +502,10 @@ priv fn draw(app: App, mut v: ui.View<u8>) {
                     fg = bg
                 }
                 if run.style.has_attr(vt.ATTR_DIM) {
-                    fg = blend(fg, bg, if conf.bone { 0.35 } else { 0.5 })
+                    fg = blend(fg, bg, 0.35)
                 }
                 let face: u8 = face_of(run.style)
-                let x: f32 = pad_x + run.start_col.to_f32() * cw
+                let x: f32 = ox + run.start_col.to_f32() * cw
                 let w: f32 = (run.end_col - run.start_col).to_f32() * cw
                 let on_cursor: bool = cur_here && cur_col >= run.start_col && cur_col < run.end_col
                 let k: u64 = if cur_col >= run.start_col { cur_col - run.start_col } else { 0u64 }
@@ -502,8 +529,10 @@ priv fn draw(app: App, mut v: ui.View<u8>) {
                     let uink: ui.Color = if ucol is vt.Color.Default { ui_col(fg) } else { ui_col(rgb_of(term, ucol, fg)) }
                     let uy: f32 = y + ch - 3.0
                     if ul is vt.Underline.Double {
-                        paint_span(mut v, x, uy - 2.0, w, 1.0, uink)
+                        // The upper rule sits where a single underline sits; the lower one is flush
+                        // with the cell bottom, clear of the glyphs.
                         paint_span(mut v, x, uy, w, 1.0, uink)
+                        paint_span(mut v, x, uy + 2.0, w, 1.0, uink)
                     } else if ul is vt.Underline.Dotted {
                         let dx: f32 = 0.0
                         while dx < w {
@@ -511,17 +540,20 @@ priv fn draw(app: App, mut v: ui.View<u8>) {
                             dx += 2.0
                         }
                     } else if ul is vt.Underline.Dashed {
+                        // Fit the period to the run, or the last dash is a runt.
+                        let n: u64 = if w >= 5.0 { (w / 5.0 + 0.5).to_u64() } else { 1u64 }
+                        let period: f32 = w / n.to_f32()
                         let dx: f32 = 0.0
                         while dx < w {
-                            paint_span(mut v, x + dx, uy, 3.0, 1.0, uink)
-                            dx += 5.0
+                            paint_span(mut v, x + dx, uy, period * 0.6, 1.0, uink)
+                            dx += period
                         }
                     } else if ul is vt.Underline.Curly {
                         // A zigzag at 1 pt steps reads as a wave at this size without a path.
                         let dx: f32 = 0.0
                         let up: bool = true
                         while dx < w {
-                            paint_span(mut v, x + dx, if up { uy - 1.0 } else { uy }, 1.0, 1.0, uink)
+                            paint_span(mut v, x + dx, if up { uy } else { uy + 1.0 }, 1.0, 1.0, uink)
                             up = !up
                             dx += 1.0
                         }
@@ -536,20 +568,26 @@ priv fn draw(app: App, mut v: ui.View<u8>) {
 
             // 5. Bar, underline and unfocused cursors, above the glyph.
             if cur_solid && !cur_block && cur_row == r && cur_col < cols {
-                let x: f32 = pad_x + cur_col.to_f32() * cw
+                let x0: f32 = snap_lo(ox + cur_col.to_f32() * cw, dpx)
+                let x1: f32 = snap_hi(ox + (cur_col.to_f32() + 1.0) * cw, dpx)
                 if cur_bar {
-                    paint_span(mut v, x, y, 2.0, ch, ui_col(cur_rgb))
+                    paint_span(mut v, x0, y + cur_dy, 2.0, cur_h, ui_col(cur_rgb))
                 } else {
-                    paint_span(mut v, x, y + ch - 2.0, cw, 2.0, ui_col(cur_rgb))
+                    paint_span(mut v, x0, y + ch - 2.0, x1 - x0, 2.0, ui_col(cur_rgb))
                 }
             }
             if cur_hollow && cur_row == r && cur_col < cols {
-                let x: f32 = pad_x + cur_col.to_f32() * cw
+                // The same outer box as the solid cursor, with a muted stroke: an unfocused
+                // window should not shout.
+                let x0: f32 = snap_lo(ox + cur_col.to_f32() * cw, dpx)
+                let x1: f32 = snap_hi(ox + (cur_col.to_f32() + 1.0) * cw, dpx)
+                let y0: f32 = y + cur_dy
                 let t: f32 = 1.0
-                paint_span(mut v, x, y, cw, t, ui_col(cur_rgb))
-                paint_span(mut v, x, y + ch - t, cw, t, ui_col(cur_rgb))
-                paint_span(mut v, x, y, t, ch, ui_col(cur_rgb))
-                paint_span(mut v, x + cw - t, y, t, ch, ui_col(cur_rgb))
+                let ink: ui.Color = ui_col(blend(cur_rgb, base_bg, 0.4))
+                paint_span(mut v, x0, y0, x1 - x0, t, ink)
+                paint_span(mut v, x0, y0 + cur_h - t, x1 - x0, t, ink)
+                paint_span(mut v, x0, y0, t, cur_h, ink)
+                paint_span(mut v, x1 - t, y0, t, cur_h, ink)
             }
             r += 1u64
         }
@@ -597,18 +635,24 @@ priv fn draw(app: App, mut v: ui.View<u8>) {
     }
 }
 
-priv fn metrics(sh: ui.Window, conf: Conf, vw: f32) -> (f32, f32) needs { ui.WindowHost } {
+priv fn metrics(sh: ui.Window, conf: Conf, vw: f32) -> (f32, f32, f32, f32) needs { ui.WindowHost } {
     let sample: f32 = sh.measure_text("MMMMMMMMMM", conf.font_pt, FACE_REGULAR, "")
     let cell_w: f32 = if std.f32.is_finite(sample) && sample >= 20.0 { sample / 10.0 } else { 7.8 }
-    let raw_h: f32 = match sh.font_metrics(conf.font_pt, FACE_REGULAR) {
-        .Some(fm) => if fm.valid() && fm.line_h() >= 8.0 { fm.line_h() * LINE_SCALE } else { 18.0 },
-        .None => 18.0,
+    let (raw_h, raw_cur): (f32, f32) = match sh.font_metrics(conf.font_pt, FACE_REGULAR) {
+        .Some(fm) => {
+            let h: f32 = if fm.valid() && fm.line_h() >= 8.0 { fm.line_h() * LINE_SCALE } else { 18.0 }
+            let c: f32 = if fm.valid() && fm.ascent + fm.descent > 4.0 { fm.ascent + fm.descent } else { h }
+            (h, c)
+        },
+        .None => (18.0, 18.0),
     }
     // Snap the row pitch to whole device pixels, or rows rasterise differently from each other.
     let px: ui.PixelSize = sh.pixel_size()
     let scale: f32 = if px.w > 0u32 && vw > 0.0 { px.w.to_f32() / vw } else { 1.0 }
     let cell_h: f32 = if scale > 0.0 { (raw_h * scale + 0.5).to_u64().to_f32() / scale } else { raw_h }
-    (cell_w, cell_h)
+    // The cursor box is the font's ascent+descent, not the whole row pitch.
+    let cur_h: f32 = if scale > 0.0 { (raw_cur * scale + 0.5).to_u64().to_f32() / scale } else { raw_cur }
+    (cell_w, cell_h, cur_h, scale)
 }
 
 /// Parser and grid throughput on a file of terminal output, without a window or a pty.
@@ -663,7 +707,7 @@ priv fn shot(png: str, mode: str) -> u8 needs { ui.WindowHost, std.sys.Stdio, st
         return 1u8
     }
     bind_faces(mut sh, family)
-    let (cell_w, cell_h) = metrics(sh, conf, WIN_W)
+    let (cell_w, cell_h, cur_h, scale) = metrics(sh, conf, WIN_W)
     let cols: u64 = grid_dim(WIN_W - conf.pad_x * 2.0, cell_w, 2u64)
     let rows: u64 = grid_dim(WIN_H - conf.pad_y * 2.0, cell_h, 1u64)
     let app: App = App {
@@ -672,6 +716,8 @@ priv fn shot(png: str, mode: str) -> u8 needs { ui.WindowHost, std.sys.Stdio, st
         conf,
         cell_w,
         cell_h,
+        cur_h,
+        scale,
         vw: WIN_W,
         vh: WIN_H,
         focused: true,
@@ -747,7 +793,7 @@ priv fn run() -> u8 needs { ui.WindowHost, pty.PtySys, std.os.Libc, std.sys.Env,
     }
     bind_faces(mut sh, family)
 
-    let (cell_w, cell_h) = metrics(sh, conf, WIN_W)
+    let (cell_w, cell_h, cur_h, scale) = metrics(sh, conf, WIN_W)
     let cols: u64 = grid_dim(WIN_W - conf.pad_x * 2.0, cell_w, 2u64)
     let rows: u64 = grid_dim(WIN_H - conf.pad_y * 2.0, cell_h, 1u64)
     // Size the window so the grid lands exactly: no dead strip under the last row.
@@ -802,6 +848,8 @@ priv fn run() -> u8 needs { ui.WindowHost, pty.PtySys, std.os.Libc, std.sys.Env,
         conf,
         cell_w,
         cell_h,
+        cur_h,
+        scale,
         vw: WIN_W,
         vh: WIN_H,
         focused: true,
@@ -1075,8 +1123,9 @@ priv fn run() -> u8 needs { ui.WindowHost, pty.PtySys, std.os.Libc, std.sys.Env,
             } else if ev.kind == ui.engine.EV_DOWN || ev.kind == ui.engine.EV_UP || ev.kind == ui.engine.EV_MOVE {
                 let x: f32 = ev.a.to_f32() / 16.0
                 let y: f32 = ev.b.to_f32() / 16.0
-                let col: u64 = grid_dim(x - app.conf.pad_x, cell_w, 0u64)
-                let row: u64 = grid_dim(y - app.conf.pad_y, cell_h, 0u64)
+                let (ox, oy) = grid_origin(app.vw, app.vh, app.term.cols(), app.term.rows(), cell_w, cell_h, app.conf)
+                let col: u64 = grid_dim(x - ox, cell_w, 0u64)
+                let row: u64 = grid_dim(y - oy, cell_h, 0u64)
                 let modes: vt.Modes = app.term.modes()
                 if !(modes.mouse_tracking is vt.MouseTracking.None) {
                     let action: vt.MouseAction = if ev.kind == ui.engine.EV_DOWN {
