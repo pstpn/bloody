@@ -1,9 +1,12 @@
 # bloody
 
+[![CI](https://github.com/pstpn/bloody/actions/workflows/ci.yml/badge.svg)](https://github.com/pstpn/bloody/actions/workflows/ci.yml)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
+
 A small, fast terminal for macOS, written in [Blood](https://github.com/anomalyco/blood).
 
-One window, one shell, no tabs, no network stack. `vt` parses, `pty` spawns, `ui` draws with
-Metal. The whole app is one file.
+One window, tabs, no network stack. `vt` parses, `pty` spawns, `ui` draws with Metal. The
+whole app is one file.
 
 ## Install
 
@@ -35,7 +38,11 @@ blood build bloody.main -o bloody --release --opt 3 --lto thin
 | window focus | the cursor turns hollow and stops blinking |
 | Cmd+C | copy the selection |
 | Cmd+V | paste |
-| Cmd+Q / Cmd+W | quit / close the window |
+| Cmd+Q | quit |
+| Cmd+T | new tab |
+| Cmd+W | close the tab; the window closes with the last tab |
+| Cmd+Shift+[ / ] | previous / next tab; tabs are clickable too |
+| Cmd+Shift+H | quick-select: label URLs and SHAs, press the letter to copy |
 | Cmd+A | select the whole buffer |
 | Cmd+K | clear the screen |
 | Cmd+F | find in the scrollback: Enter or Cmd+G next match, Shift+Cmd+G previous, Esc closes |
@@ -47,8 +54,9 @@ The shell is `$SHELL`, or `/bin/zsh`. `TERM=xterm-256color`, `COLORTERM=truecolo
 
 ## Config
 
-`~/.config/bloody/bloody.conf`, one `key = value` per line, `#` starts a comment. Everything is
-optional; a missing file keeps the defaults, and an unknown key or a bad value is ignored.
+`~/.config/bloody/bloody.conf`, one `key = value` per line, `#` starts a comment. On first launch
+the file is written with every key commented out at its default, so it is there to edit. Every
+key is optional, and an unknown key or a bad value is ignored.
 
 ```ini
 font = Menlo          # any installed monospace family
@@ -64,7 +72,7 @@ theme = blood          # blood (dark) | bone (light)
 Dev modes:
 
 ```sh
-bloody --shot out.png [scrolled|unfocused|blinkoff|search]   # render a fixed screen offscreen, write a PNG
+bloody --shot out.png [scrolled|unfocused|blinkoff|search|tabs|hints]   # render a fixed screen offscreen, write a PNG
 bloody --bench file [rounds]   # parser + grid throughput on a file of terminal output
 ```
 
@@ -76,7 +84,7 @@ macOS 27.0.1, Apple silicon, Blood 0.0.28, `blood build --release --opt 3 --lto 
 |---|---|
 | binary | 2.40 MB, single file |
 | parser + grid throughput | 360 MB/s (24 MB of coloured output, one thread, no GPU) |
-| memory at rest (`footprint`, shell idle) | 25 MB |
+| memory at rest (`footprint`, shell idle) | 59 MB (peak 154 MB during startup) |
 | start → window + first frame | 40–50 ms (`--shot`, headless) |
 
 The throughput figure covers `vt` parse plus grid snapshot only, which is what
@@ -112,6 +120,9 @@ shell ──pty──▶ vt.Terminal.feed ──▶ vt.Snapshot ──▶ ui.Sce
 | `scripts/bundle.sh` | builds `dist/bloody.app` |
 | `.github/workflows/ci.yml` | check, lint, test on every push |
 | `.github/workflows/bundle.yml` | builds and signs `dist/bloody.app` on a tag or manually |
+| `CONTRIBUTING.md` | how to build, test and send a change |
+| `CHANGELOG.md` | release notes |
+| `LICENSE` | MIT |
 
 ## Development
 
@@ -122,3 +133,13 @@ blood build bloody.main -o bloody --release --opt 3 --lto thin
 ```
 
 Blood 0.0.28 is pinned in CI: `curl -fsSL https://blood-lang.org/install.sh | sh -s -- --version 0.0.28`.
+
+## Contributing
+
+Bug reports, fixes and focused features are welcome. See
+[CONTRIBUTING.md](CONTRIBUTING.md) and the [Code of Conduct](CODE_OF_CONDUCT.md).
+Security issues should go through [SECURITY.md](SECURITY.md), not public issues.
+
+## License
+
+MIT. See [LICENSE](LICENSE).

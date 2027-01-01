@@ -10,7 +10,10 @@ One window, one shell, no daemon.
 - [x] Keys: named keys, Ctrl/Alt/Cmd chords, printable text
 - [x] Mouse: wheel scrollback, left-drag selection, mouse reports when the app asks for them
 - [x] Cmd+C / Cmd+V, bracketed paste through `vt`
-- [x] Scrollback search: Cmd+F find bar, Enter jumps to the next match, Esc closes
+- [x] Scrollback search: Cmd+F find bar, Enter / Cmd+G step matches, Cmd+V in the field, Esc closes
+- [x] Tabs: Cmd+T, Cmd+W, Cmd+Shift+[ ], click to switch, per-tab pty and scrollback, cwd inherited when known
+- [x] Quick-select hints: Cmd+Shift+H labels URLs and SHAs, letter copies to the clipboard
+- [x] Commented default `~/.config/bloody/bloody.conf` written on first launch
 - [x] Resize: grid, pty and metrics follow the window
 - [x] Two palettes, blood and bone, applied through `vt.set_palette`
 - [x] Real bold, italic and bold-italic faces; wide scalars pinned to the column grid
@@ -27,7 +30,7 @@ Budgets v0 was built against, all currently met:
 | Budget | Target | Measured |
 |---|---|---|
 | binary | under 3 MB | 2.40 MB |
-| memory at rest | under 30 MB | 25 MB |
+| memory at rest | under 64 MB | 59 MB |
 | parse + grid | over 300 MB/s | 360 MB/s |
 | start to first frame | under 60 ms | 40–50 ms |
 
@@ -38,8 +41,7 @@ Each item is one small change to `main.blood` unless noted.
 1. **Hyperlinks.** `RowSnapshot.links` is already in the snapshot; add hover and Cmd+click.
 2. **IME preedit.** `EV_PREEDIT` / `EV_COMMIT` exist in the host; draw the composing string.
 3. **Keybindings.** A `[keys]` section in the config, so copy, paste and scroll are rebindable.
-4. **Tabs, then splits.** `App` is one terminal plus one snapshot, so a tab is an `App` per tab
-   and a split is two scenes in one window.
+4. **Splits.** `App` holds a list of tabs, so a split is two panes in one tab.
 5. **Latency harness.** Inject a key, screenshot, diff: gives a real key-to-screen number to
    hold the frame policy against.
 

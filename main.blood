@@ -39,9 +39,33 @@ struct Conf {
     bone: bool,
 }
 
-struct App {
+struct Hint {
+    row: u64,
+    start_col: u64,
+    end_col: u64,
+    text: str,
+}
+
+struct Tab {
     term: vt.Terminal,
     snap: vt.Snapshot,
+    searching: bool,
+    query: str,
+    matches: Vec<vt.SearchMatch>,
+    cur: u64,
+    hints: Vec<Hint>,
+}
+
+struct Io {
+    pty: pty.Pty,
+    wake: Option<ui.FdWake>,
+    tx: std.bytes.Bytes,
+    tx_off: u64,
+}
+
+struct App {
+    tabs: Vec<Tab>,
+    active: u64,
     conf: Conf,
     cell_w: f32,
     cell_h: f32,
@@ -51,10 +75,6 @@ struct App {
     vh: f32,
     focused: bool,
     blink_on: bool,
-    searching: bool,
-    query: str,
-    matches: Vec<vt.SearchMatch>,
-    cur: u64,
 }
 
 priv fn default_conf() -> Conf {
@@ -99,6 +119,8 @@ priv fn conf_apply(conf: Conf, key: str, val: str) -> Conf {
     c
 }
 
+priv const DEFAULT_CONF: str = "# bloody configuration. Restart the app after editing.\n# Every key is optional; uncomment a line to change it.\n#\n# font = Menlo          # any installed monospace family\n# font-size = 13        # 6..48 pt\n# padding-x = 18        # sets both axes; a later padding-y overrides the vertical one\n# padding-y = 18        # 0..64 pt\n# cursor = block        # block | bar | underline\n# blink = true          # cursor blink\n# scrollback = 10000    # lines kept in history\n# theme = blood         # blood (dark) | bone (light)\n"
+
 /// Reads `~/.config/bloody/bloody.conf`; a missing or unreadable file keeps the defaults.
 priv fn load_conf() -> (str, Conf) needs { std.sys.Fs, std.sys.Env } {
     let conf: Conf = default_conf()
@@ -107,7 +129,20 @@ priv fn load_conf() -> (str, Conf) needs { std.sys.Fs, std.sys.Env } {
     if home.len() == 0u64 {
         return (family, conf)
     }
-    let path: str = "${home}/.config/bloody/bloody.conf"
+    let dir: str = "${home}/.config/bloody"
+    let path: str = "${dir}/bloody.conf"
+    if !(std.sys.Fs.exists(path) ?? true) {
+        let wrote: bool = try {
+            std.sys.Fs.make_dir_all(dir)?
+            let b: std.bytes.Bytes = std.bytes.Bytes.new()
+            b.push_str(DEFAULT_CONF)
+            std.sys.Fs.write(path, b.into_vec())?
+            true
+        } catch {
+            std.sys.IoError { kind, path } => false,
+        }
+        let _ = wrote
+    }
     let text: str = try {
         std.sys.Fs.read_text(path)?
     } catch {
@@ -387,19 +422,20 @@ priv fn snap_hi(v: f32, dpx: f32) -> f32 {
     p.to_u64().to_f32() / dpx
 }
 
-/// Centres the grid in the padded viewport, so the slack is split evenly instead of pooling
-/// under the last row.
-priv fn grid_origin(vw: f32, vh: f32, cols: u64, rows: u64, cw: f32, ch: f32, conf: Conf) -> (f32, f32) {
+/// Centres the grid in the padded viewport below the tab strip, so the slack is split evenly
+/// instead of pooling under the last row.
+priv fn grid_origin(vw: f32, vh: f32, cols: u64, rows: u64, cw: f32, ch: f32, conf: Conf, top: f32) -> (f32, f32) {
     let ex: f32 = vw - conf.pad_x * 2.0 - cols.to_f32() * cw
-    let ey: f32 = vh - conf.pad_y * 2.0 - rows.to_f32() * ch
+    let ey: f32 = vh - top - conf.pad_y * 2.0 - rows.to_f32() * ch
     let ox: f32 = conf.pad_x + if ex > 0.0 { ex * 0.5 } else { 0.0 }
-    let oy: f32 = conf.pad_y + if ey > 0.0 { ey * 0.5 } else { 0.0 }
+    let oy: f32 = top + conf.pad_y + if ey > 0.0 { ey * 0.5 } else { 0.0 }
     (ox, oy)
 }
 
 priv fn draw(app: App, mut v: ui.View<u8>) {
-    let term: vt.Terminal = app.term
-    let snap: vt.Snapshot = app.snap
+    let ti: u64 = app.active
+    let term: vt.Terminal = app.tabs[ti].term
+    let snap: vt.Snapshot = app.tabs[ti].snap
     let conf: Conf = app.conf
     let cw: f32 = app.cell_w
     let ch: f32 = app.cell_h
@@ -414,7 +450,8 @@ priv fn draw(app: App, mut v: ui.View<u8>) {
     let dpx: f32 = if app.scale > 0.0 { app.scale } else { 1.0 }
     let cur_h: f32 = if app.cur_h > 0.0 && app.cur_h < ch { app.cur_h } else { ch }
     let cur_dy: f32 = (ch - cur_h) * 0.5
-    let (ox, oy) = grid_origin(app.vw, app.vh, cols, n, cw, ch, conf)
+    let strip: f32 = if app.tabs.len() > 1u64 { ch } else { 0.0 }
+    let (ox, oy) = grid_origin(app.vw, app.vh, cols, n, cw, ch, conf, strip)
     let top: u64 = if snap.scroll.viewport_offset >= snap.scroll.scrollback_len {
         0u64
     } else {
@@ -479,16 +516,28 @@ priv fn draw(app: App, mut v: ui.View<u8>) {
             // 2.5 Search matches, neutral so the cursor stays the only saturated thing.
             // shortcut: every row scans the whole match list; bucket by row if the latency
             // harness ever shows a frame cost with a very common query.
-            if app.searching {
+            if app.tabs[ti].searching {
                 let abs_row: u64 = top + r
                 let mi: u64 = 0u64
-                while mi < app.matches.len() {
-                    let m: vt.SearchMatch = app.matches[mi]
+                while mi < app.tabs[ti].matches.len() {
+                    let m: vt.SearchMatch = app.tabs[ti].matches[mi]
                     if m.abs_row == abs_row && m.end_col > m.start_col {
-                        let alpha: f32 = if mi == app.cur { 0.85 } else { 0.42 }
+                        let alpha: f32 = if mi == app.tabs[ti].cur { 0.85 } else { 0.42 }
                         paint_span(mut v, ox + m.start_col.to_f32() * cw, y, (m.end_col - m.start_col).to_f32() * cw, ch, ui.Color.srgb(thumb.r, thumb.g, thumb.b, alpha))
                     }
                     mi += 1u64
+                }
+            }
+
+            // 2.6 Quick-select targets, marked in the scrollbar's neutral grey.
+            if app.tabs[ti].hints.len() > 0u64 {
+                let hi: u64 = 0u64
+                while hi < app.tabs[ti].hints.len() {
+                    let h: Hint = app.tabs[ti].hints[hi]
+                    if h.row == r && h.end_col > h.start_col {
+                        paint_span(mut v, ox + h.start_col.to_f32() * cw, y, (h.end_col - h.start_col).to_f32() * cw, ch, ui.Color.srgb(thumb.r, thumb.g, thumb.b, 0.35))
+                    }
+                    hi += 1u64
                 }
             }
 
@@ -601,37 +650,77 @@ priv fn draw(app: App, mut v: ui.View<u8>) {
             r += 1u64
         }
 
+        // 5.5 Quick-select labels, above the grid.
+        if app.tabs[ti].hints.len() > 0u64 {
+            let hi: u64 = 0u64
+            while hi < app.tabs[ti].hints.len() {
+                let h: Hint = app.tabs[ti].hints[hi]
+                let hx: f32 = ox + h.start_col.to_f32() * cw
+                let hy: f32 = oy + h.row.to_f32() * ch
+                let lw: f32 = cw + 4.0
+                paint_round(mut v, hx, hy + 1.0, lw, ch - 2.0, ui_col(cur_rgb), 3.0)
+                let lab: str = std.text.from_scalar(97u32 + hi.to_u32())
+                paint_run_text(mut v, lab, hx + 2.0, hy + 1.0, lw, ch - 2.0, ui_col(base_bg), FACE_BOLD, pt)
+                hi += 1u64
+            }
+        }
+
         // 6. Scrollbar thumb, only while the viewport sits in the history.
         let sb: u64 = snap.scroll.scrollback_len
         let off: u64 = snap.scroll.viewport_offset
         if sb > 0u64 && off > 0u64 {
-            let track_h: f32 = app.vh - pad_y * 2.0
+            let track_h: f32 = app.vh - pad_y * 2.0 - strip
             let rows_f: f32 = snap.size.rows.to_f32()
             let raw_h: f32 = track_h * rows_f / (rows_f + sb.to_f32())
             let thumb_h: f32 = if raw_h < 24.0 { 24.0 } else { raw_h }
             let span: f32 = if track_h > thumb_h { track_h - thumb_h } else { 0.0 }
             let frac: f32 = off.to_f32() / sb.to_f32()
-            paint_round(mut v, app.vw - 8.0, pad_y + span * (1.0 - frac), 4.0, thumb_h, ui_col(thumb), 2.0)
+            paint_round(mut v, app.vw - 8.0, strip + pad_y + span * (1.0 - frac), 4.0, thumb_h, ui_col(thumb), 2.0)
         }
 
-        // 7. Find bar, only while searching.
-        if app.searching {
+        // 7. Tab strip, only when there is more than one tab.
+        if app.tabs.len() > 1u64 {
+            let nt: u64 = app.tabs.len()
+            paint_span(mut v, 0.0, 0.0, app.vw, ch, ui_col(blend(base_bg, base_fg, 0.07)))
+            let gap: f32 = 4.0
+            let avail: f32 = app.vw - pad_x * 2.0
+            let tw: f32 = (avail - gap * (nt.to_f32() - 1.0)) / nt.to_f32()
+            let w: f32 = if tw > 200.0 { 200.0 } else { tw }
+            let tj: u64 = 0u64
+            while tj < nt {
+                let x: f32 = pad_x + tj.to_f32() * (w + gap)
+                let on: bool = tj == app.active
+                let bg: vt.Rgb = if on { blend(base_bg, base_fg, 0.17) } else { blend(base_bg, base_fg, 0.05) }
+                paint_round(mut v, x, 2.0, w, ch - 4.0, ui_col(bg), 4.0)
+                let title: str = app.tabs[tj].term.title()
+                let label: str = std.text.with_capacity(64u64)
+                std.text.push_u64(mut label, tj + 1u64)
+                label.push(" ")
+                if title.len() > 0u64 { label.push(title) } else { label.push("shell") }
+                let ink: vt.Rgb = if on { base_fg } else { blend(base_fg, base_bg, 0.5) }
+                paint_run_text(mut v, label, x + 8.0, 2.0, w - 16.0, ch - 4.0, ui_col(ink), FACE_REGULAR, pt)
+                tj += 1u64
+            }
+        }
+
+        // 8. Find bar, only while searching.
+        if app.tabs[ti].searching {
             let bar_h: f32 = ch + 12.0
             let by: f32 = app.vh - bar_h
             paint_span(mut v, 0.0, by, app.vw, bar_h, ui_col(blend(base_bg, base_fg, 0.16)))
-            let label: str = std.text.with_capacity(app.query.len() + 16u64)
+            let label: str = std.text.with_capacity(app.tabs[ti].query.len() + 16u64)
             label.push("find  ")
-            label.push(app.query)
+            label.push(app.tabs[ti].query)
             paint_run_text(mut v, label, pad_x, by + 6.0, app.vw - pad_x * 2.0, ch, ui_col(base_fg), FACE_REGULAR, pt)
             let count: str = std.text.with_capacity(32u64)
-            if app.matches.len() == 0u64 {
-                if app.query.len() > 0u64 {
+            if app.tabs[ti].matches.len() == 0u64 {
+                if app.tabs[ti].query.len() > 0u64 {
                     count.push("no matches")
                 }
             } else {
-                std.text.push_u64(mut count, app.cur + 1u64)
+                std.text.push_u64(mut count, app.tabs[ti].cur + 1u64)
                 count.push("/")
-                std.text.push_u64(mut count, app.matches.len())
+                std.text.push_u64(mut count, app.tabs[ti].matches.len())
             }
             if count.len() > 0u64 {
                 let _ = v.paint_text(count, ui.PaintText {
@@ -662,6 +751,187 @@ priv fn metrics(sh: ui.Window, conf: Conf, vw: f32) -> (f32, f32, f32, f32) need
     // The cursor box is the font's ascent+descent, not the whole row pitch.
     let cur_h: f32 = if scale > 0.0 { (raw_cur * scale + 0.5).to_u64().to_f32() / scale } else { raw_cur }
     (cell_w, cell_h, cur_h, scale)
+}
+
+priv fn new_tab(rows: u64, cols: u64, conf: Conf) -> Tab {
+    Tab {
+        term: new_terminal(rows, cols, conf),
+        snap: vt.Snapshot.empty(),
+        searching: false,
+        query: "",
+        matches: Vec.new<vt.SearchMatch>(),
+        cur: 0u64,
+        hints: Vec.new<Hint>(),
+    }
+}
+
+/// Spawns one shell on a fresh pty and registers its descriptor with the window host.
+priv fn open_io(mut sh: ui.Window, shell: str, rows: u64, cols: u64, cwd: str) -> Option<Io> needs { pty.PtySys, std.os.Libc, ui.WindowHost, std.sys.Stdio } {
+    let env_set: Vec<(str, str)> = Vec.new<(str, str)>()
+    env_set.push(("TERM", "xterm-256color"))
+    env_set.push(("COLORTERM", "truecolor"))
+    let no_args: Vec<str> = Vec.new<str>()
+    let p: pty.Pty = try {
+        pty.Pty.spawn(shell, no_args, pty.SpawnOptions {
+            cwd: cwd.clone(),
+            env: .Overlay { set: move env_set, unset: Vec.new<str>() },
+            size: pty.WinSize.new(rows.to_u16(), cols.to_u16()),
+        })?
+    } catch {
+        err => {
+            std.sys.Stdio.eprintln("bloody: cannot start ${shell}")
+            return .None
+        },
+    }
+    let fd: i32 = match p.wait_handle().as_raw_fd() {
+        .Some(raw) => raw,
+        .None => {
+            std.sys.Stdio.eprintln("bloody: no pty descriptor")
+            let _ = p.kill_and_close()
+            return .None
+        },
+    }
+    let nb: bool = try {
+        std.os.fcntl_nonblocking(fd, true)?
+        true
+    } catch {
+        err => {
+            std.sys.Stdio.eprintln("bloody: cannot make the pty non-blocking")
+            false
+        },
+    }
+    if !nb {
+        let _ = p.kill_and_close()
+        return .None
+    }
+    let wake: Option<ui.FdWake> = sh.watch_fd(fd, EV_PTY)
+    .Some(Io {
+        pty: p,
+        wake,
+        tx: std.bytes.Bytes.new(),
+        tx_off: 0u64,
+    })
+}
+
+priv fn close_all(move ios: Vec<Io>) needs { ui.WindowHost, std.os.Libc, pty.PtySys } {
+    for io in move ios {
+        close_io(io)
+    }
+}
+
+priv fn refresh_snap(mut tab: Tab) {
+    tab.term.snapshot_into(mut tab.snap)
+}
+
+priv fn close_io(move io: Io) needs { ui.WindowHost, std.os.Libc, pty.PtySys } {
+    if move io.wake is .Some(w) {
+        w.close()
+    }
+    let _ = io.pty.kill_and_close()
+}
+
+priv fn sync_title(sh: ui.Window, term: vt.Terminal) needs { ui.WindowHost } {
+    let t: str = term.title()
+    let _ = sh.set_title(if t.len() > 0u64 { t } else { "bloody" })
+}
+
+/// Recomputes the grid for the current tab count and resizes every terminal and pty to match.
+priv fn fit_tabs(mut app: App, mut ios: Vec<Io>) needs { pty.PtySys, std.sys.Stdio } {
+    let strip: f32 = if app.tabs.len() > 1u64 { app.cell_h } else { 0.0 }
+    let nc: u64 = grid_dim(app.vw - app.conf.pad_x * 2.0, app.cell_w, 2u64)
+    let nr: u64 = grid_dim(app.vh - strip - app.conf.pad_y * 2.0, app.cell_h, 1u64)
+    let i: u64 = 0u64
+    while i < app.tabs.len() {
+        if app.tabs[i].term.cols() != nc || app.tabs[i].term.rows() != nr {
+            app.tabs[i].term.resize(nr, nc)
+            if i < ios.len() {
+                try {
+                    ios[i].pty.resize(pty.WinSize.new(nr.to_u16(), nc.to_u16()))?
+                    0u8
+                } catch {
+                    std.sys.IoError { kind, path } => {
+                        std.sys.Stdio.eprintln("bloody: pty resize failed")
+                        0u8
+                    },
+                }
+            }
+        }
+        i += 1u64
+    }
+}
+
+priv fn is_space_byte(c: u8) -> bool {
+    c <= 32u8 || c == 127u8
+}
+
+priv fn is_hex_byte(c: u8) -> bool {
+    (c >= 48u8 && c <= 57u8) || (c >= 65u8 && c <= 70u8) || (c >= 97u8 && c <= 102u8)
+}
+
+priv fn is_trim_byte(c: u8) -> bool {
+    c == 46u8 || c == 44u8 || c == 59u8 || c == 58u8 || c == 41u8 || c == 93u8 || c == 125u8
+        || c == 62u8 || c == 39u8 || c == 34u8
+}
+
+/// Quick-select targets on the visible screen: URLs and hex tokens (git SHAs) that contain at
+/// least one digit, capped at 26 so every target gets a single-letter label.
+priv fn collect_hints(snap: vt.Snapshot) -> Vec<Hint> {
+    let out: Vec<Hint> = Vec.new<Hint>()
+    let r: u64 = 0u64
+    while r < snap.rows.len() && out.len() < 26u64 {
+        for run in snap.rows[r].runs {
+            if run.pinned || run.end_col <= run.start_col {
+                continue
+            }
+            let t: str = run.text
+            let i: u64 = 0u64
+            while i < t.len() && out.len() < 26u64 {
+                if is_space_byte(std.text.byte(t, i)) {
+                    i += 1u64
+                    continue
+                }
+                let j: u64 = i
+                while j < t.len() && !is_space_byte(std.text.byte(t, j)) {
+                    j += 1u64
+                }
+                let end: u64 = j
+                while end > i && is_trim_byte(std.text.byte(t, end - 1u64)) {
+                    end -= 1u64
+                }
+                let tok: str = t[i..end]
+                let ok: bool = false
+                if std.bytes.starts_with(tok, "http://") || std.bytes.starts_with(tok, "https://") {
+                    ok = true
+                } else if tok.len() >= 7u64 && tok.len() <= 40u64 {
+                    let hex: bool = true
+                    let digit: bool = false
+                    let k: u64 = 0u64
+                    while k < tok.len() {
+                        let c: u8 = std.text.byte(tok, k)
+                        if !is_hex_byte(c) {
+                            hex = false
+                        }
+                        if c >= 48u8 && c <= 57u8 {
+                            digit = true
+                        }
+                        k += 1u64
+                    }
+                    ok = hex && digit
+                }
+                if ok {
+                    out.push(Hint {
+                        row: r,
+                        start_col: run.start_col + i,
+                        end_col: run.start_col + end,
+                        text: tok.clone(),
+                    })
+                }
+                i = j
+            }
+        }
+        r += 1u64
+    }
+    out
 }
 
 /// Parser and grid throughput on a file of terminal output, without a window or a pty.
@@ -705,9 +975,6 @@ priv fn bench(path: str, rounds: u64) -> u8 needs { std.sys.Fs, std.sys.Clock, s
     0u8
 }
 
-/// Renders a fixed screen offscreen and writes it as a PNG, so the painter can be checked
-/// without a display (`bloody --shot out.png [scrolled|unfocused]`). It honours the config file,
-/// so `HOME` picks the theme and font.
 priv fn shot(png: str, mode: str) -> u8 needs { ui.WindowHost, std.sys.Stdio, std.sys.Fs, std.sys.Env } {
     let (family, conf) = load_conf()
     let sh: ui.Window = ui.Window.open(WIN_W, WIN_H, "bloody", if conf.bone { ui.tokens.Theme.Light } else { ui.tokens.Theme.Dark }, ui.SurfaceMode.Headless {})
@@ -718,10 +985,13 @@ priv fn shot(png: str, mode: str) -> u8 needs { ui.WindowHost, std.sys.Stdio, st
     bind_faces(mut sh, family)
     let (cell_w, cell_h, cur_h, scale) = metrics(sh, conf, WIN_W)
     let cols: u64 = grid_dim(WIN_W - conf.pad_x * 2.0, cell_w, 2u64)
-    let rows: u64 = grid_dim(WIN_H - conf.pad_y * 2.0, cell_h, 1u64)
+    let strip: f32 = if mode == "tabs" { cell_h } else { 0.0 }
+    let rows: u64 = grid_dim(WIN_H - strip - conf.pad_y * 2.0, cell_h, 1u64)
+    let tabs: Vec<Tab> = Vec.new<Tab>()
+    tabs.push(new_tab(rows, cols, conf))
     let app: App = App {
-        term: new_terminal(rows, cols, conf),
-        snap: vt.Snapshot.empty(),
+        tabs,
+        active: 0u64,
         conf,
         cell_w,
         cell_h,
@@ -731,42 +1001,51 @@ priv fn shot(png: str, mode: str) -> u8 needs { ui.WindowHost, std.sys.Stdio, st
         vh: WIN_H,
         focused: true,
         blink_on: true,
-        searching: false,
-        query: "",
-        matches: Vec.new<vt.SearchMatch>(),
-        cur: 0u64,
     }
-    app.term.feed_str("\x1b[1;32mbloody\x1b[0m \x1b[2m0.1\x1b[0m  \x1b[94mvt\x1b[0m + \x1b[3mpty\x1b[0m + \x1b[1;3mui\x1b[0m\r\n")
-    app.term.feed_str("\x1b[1mbold\x1b[0m \x1b[3mitalic\x1b[0m \x1b[1;3mbold italic\x1b[0m plain \x1b[2mdim\x1b[0m \x1b[4munderline\x1b[0m \x1b[9mstrike\x1b[0m\r\n")
-    app.term.feed_str("\x1b[4:2mdouble\x1b[0m \x1b[4:3mcurly\x1b[0m \x1b[4:4mdotted\x1b[0m \x1b[4:5mdashed\x1b[0m\r\n")
-    app.term.feed_str("\x1b[30mblack\x1b[0m \x1b[31mred\x1b[0m \x1b[32mgreen\x1b[0m \x1b[33myellow\x1b[0m \x1b[34mblue\x1b[0m \x1b[35mmagenta\x1b[0m \x1b[36mcyan\x1b[0m \x1b[37mwhite\x1b[0m\r\n")
-    app.term.feed_str("\x1b[90mb.black\x1b[0m \x1b[91mb.red\x1b[0m \x1b[92mb.green\x1b[0m \x1b[93mb.yellow\x1b[0m \x1b[94mb.blue\x1b[0m \x1b[95mb.magenta\x1b[0m \x1b[96mb.cyan\x1b[0m \x1b[97mb.white\x1b[0m\r\n")
-    app.term.feed_str("\x1b[7m reverse \x1b[0m \x1b[48;5;236m\x1b[38;2;239;231;224m 236 \x1b[0m\r\n")
-    app.term.feed_str("wide: \x1b[36m日本語\x1b[0m テキスト and latin again\r\n")
-    app.term.feed_str("\x1b[38;2;154;107;79mtruecolour\x1b[0m\r\n")
-    app.term.feed_str("\x1b[2m~/dev/bloody\x1b[0m \x1b[1m$\x1b[0m ")
+    app.tabs[0].term.feed_str("\x1b[1;32mbloody\x1b[0m \x1b[2m0.1\x1b[0m  \x1b[94mvt\x1b[0m + \x1b[3mpty\x1b[0m + \x1b[1;3mui\x1b[0m\r\n")
+    app.tabs[0].term.feed_str("\x1b[1mbold\x1b[0m \x1b[3mitalic\x1b[0m \x1b[1;3mbold italic\x1b[0m plain \x1b[2mdim\x1b[0m \x1b[4munderline\x1b[0m \x1b[9mstrike\x1b[0m\r\n")
+    app.tabs[0].term.feed_str("\x1b[4:2mdouble\x1b[0m \x1b[4:3mcurly\x1b[0m \x1b[4:4mdotted\x1b[0m \x1b[4:5mdashed\x1b[0m\r\n")
+    app.tabs[0].term.feed_str("\x1b[30mblack\x1b[0m \x1b[31mred\x1b[0m \x1b[32mgreen\x1b[0m \x1b[33myellow\x1b[0m \x1b[34mblue\x1b[0m \x1b[35mmagenta\x1b[0m \x1b[36mcyan\x1b[0m \x1b[37mwhite\x1b[0m\r\n")
+    app.tabs[0].term.feed_str("\x1b[90mb.black\x1b[0m \x1b[91mb.red\x1b[0m \x1b[92mb.green\x1b[0m \x1b[93mb.yellow\x1b[0m \x1b[94mb.blue\x1b[0m \x1b[95mb.magenta\x1b[0m \x1b[96mb.cyan\x1b[0m \x1b[97mb.white\x1b[0m\r\n")
+    app.tabs[0].term.feed_str("\x1b[7m reverse \x1b[0m \x1b[48;5;236m\x1b[38;2;239;231;224m 236 \x1b[0m\r\n")
+    app.tabs[0].term.feed_str("wide: \x1b[36m日本語\x1b[0m テキスト and latin again\r\n")
+    app.tabs[0].term.feed_str("\x1b[38;2;154;107;79mtruecolour\x1b[0m\r\n")
+    app.tabs[0].term.feed_str("\x1b[2mhttps://github.com/pstpn/bloody 9f3a2c1d\x1b[0m\r\n")
+    app.tabs[0].term.feed_str("\x1b[2m~/dev/bloody\x1b[0m \x1b[1m$\x1b[0m ")
     if mode == "scrolled" {
         let i: u64 = 0u64
         while i < 200u64 {
-            app.term.feed_str("history line ${i}\r\n")
+            app.tabs[0].term.feed_str("history line ${i}\r\n")
             i += 1u64
         }
-        app.term.scroll(vt.ScrollTarget.Delta(40i64))
+        app.tabs[0].term.scroll(vt.ScrollTarget.Delta(40i64))
     }
     if mode == "unfocused" {
         app.focused = false
     }
     if mode == "search" {
-        app.searching = true
-        app.query = "wide"
-        let found: Vec<vt.SearchMatch> = find_matches(app.term, app.query)
-        app.matches = found
-        app.cur = 0u64
+        app.tabs[0].searching = true
+        app.tabs[0].query = "wide"
+        let found: Vec<vt.SearchMatch> = find_matches(app.tabs[0].term, app.tabs[0].query)
+        app.tabs[0].matches = found
+        app.tabs[0].cur = 0u64
     }
     if mode == "blinkoff" {
         app.blink_on = false
     }
-    app.term.snapshot_into(mut app.snap)
+    if mode == "tabs" {
+        app.tabs[0].term.feed_str("\x1b]0;zsh\x07")
+        app.tabs.push(new_tab(rows, cols, conf))
+        app.tabs[1].term.feed_str("\x1b]0;logs\x07\x1b[32m$\x1b[0m ssh prod\r\n")
+        app.tabs[1].term.feed_str("deploy ok\r\n")
+        app.active = 1u64
+    }
+    let ai: u64 = app.active
+    refresh_snap(mut app.tabs[ai])
+    if mode == "hints" {
+        let hs: Vec<Hint> = collect_hints(app.tabs[ai].snap)
+        app.tabs[ai].hints = hs
+    }
     let scene: ui.Scene<u8> = ui.Scene.open<u8>(512u64, WIN_W, WIN_H)
     scene.invalidate()
     let kind: ui.engine.FrameKind = scene.step_host_with(app, mut sh, draw)
@@ -814,12 +1093,13 @@ priv fn find_matches(term: vt.Terminal, query: str) -> Vec<vt.SearchMatch> {
 }
 
 priv fn reveal(mut app: App, m: vt.SearchMatch) {
-    let sb: u64 = app.term.scrollback_len()
-    let half: u64 = app.term.rows() / 2u64
+    let ti: u64 = app.active
+    let sb: u64 = app.tabs[ti].term.scrollback_len()
+    let half: u64 = app.tabs[ti].term.rows() / 2u64
     let want: u64 = if sb > m.abs_row + half { sb - m.abs_row - half } else { 0u64 }
-    let have: u64 = app.term.viewport_offset()
+    let have: u64 = app.tabs[ti].term.viewport_offset()
     if want != have {
-        app.term.scroll(vt.ScrollTarget.Delta(want.to_i64() - have.to_i64()))
+        app.tabs[ti].term.scroll(vt.ScrollTarget.Delta(want.to_i64() - have.to_i64()))
     }
 }
 
@@ -839,51 +1119,27 @@ priv fn run() -> u8 needs { ui.WindowHost, pty.PtySys, std.os.Libc, std.sys.Env,
     let _ = sh.set_logical_size((conf.pad_x * 2.0 + cols.to_f32() * cell_w + 0.5).to_u32(), (conf.pad_y * 2.0 + rows.to_f32() * cell_h + 0.5).to_u32())
 
     let shell: str = std.sys.Env.var("SHELL") ?? "/bin/zsh"
-    let env_set: Vec<(str, str)> = Vec.new<(str, str)>()
-    env_set.push(("TERM", "xterm-256color"))
-    env_set.push(("COLORTERM", "truecolor"))
-    let no_args: Vec<str> = Vec.new<str>()
-    let p: pty.Pty = try {
-        pty.Pty.spawn(shell, no_args, pty.SpawnOptions {
-            env: .Overlay { set: move env_set, unset: Vec.new<str>() },
-            size: pty.WinSize.new(rows.to_u16(), cols.to_u16()),
-        })?
-    } catch {
-        err => {
-            std.sys.Stdio.eprintln("bloody: cannot start ${shell}")
-            return 1u8
-        },
-    }
-    let fd: i32 = match p.wait_handle().as_raw_fd() {
-        .Some(raw) => raw,
+    let first: Option<Io> = open_io(mut sh, shell, rows, cols, "")
+    let io0: Io = match first {
+        .Some(io) => io,
         .None => {
-            std.sys.Stdio.eprintln("bloody: no pty descriptor")
-            let _ = p.kill_and_close()
+            sh.close()
             return 1u8
         },
     }
-    try {
-        std.os.fcntl_nonblocking(fd, true)?
-        0u8
-    } catch {
-        err => {
-            std.sys.Stdio.eprintln("bloody: cannot make the pty non-blocking")
-            let _ = p.kill_and_close()
-            return 1u8
-        },
-    }
-    let wake: Option<ui.FdWake> = sh.watch_fd(fd, EV_PTY)
+    let ios: Vec<Io> = Vec.new<Io>()
+    ios.push(io0)
+    let tabs: Vec<Tab> = Vec.new<Tab>()
+    tabs.push(new_tab(rows, cols, conf))
 
     let scene: ui.Scene<u8> = ui.Scene.open<u8>(512u64, WIN_W, WIN_H)
     scene.prefer(.Instant)
     let ev_buf = std.buf.filled<ui.engine.HostEvent>(EVENT_CAP, ui.engine.HostEvent { kind: 0u32, mods: 0u32, a: 0i32, b: 0i32, t_ns: 0u64 })
     let rx: std.bytes.Bytes = std.bytes.Bytes.with_capacity(READ_CAP)
-    let tx: std.bytes.Bytes = std.bytes.Bytes.new()
-    let tx_off: u64 = 0u64
     let evs: Vec<vt.Event> = Vec.new<vt.Event>()
     let app: App = App {
-        term: new_terminal(rows, cols, conf),
-        snap: vt.Snapshot.empty(),
+        tabs,
+        active: 0u64,
         conf,
         cell_w,
         cell_h,
@@ -893,71 +1149,116 @@ priv fn run() -> u8 needs { ui.WindowHost, pty.PtySys, std.os.Libc, std.sys.Env,
         vh: WIN_H,
         focused: true,
         blink_on: true,
-        searching: false,
-        query: "",
-        matches: Vec.new<vt.SearchMatch>(),
-        cur: 0u64,
     }
 
     let dirty: bool = true
     let open: bool = true
     let dragging: bool = false
-    let query: str = ""
     let sel_anchor: vt.AbsPoint = vt.AbsPoint.new(0u64, 0u64)
     let scroll_accum: f32 = 0.0
     let last_blink: u64 = std.sys.Clock.now()
 
     while open && sh.is_open() {
-        // Flush queued writes; the pty is non-blocking, so a full buffer just waits for the next turn.
-        while tx_off < tx.len() {
-            let sent: u64 = try {
-                p.write_some(tx.view_range(tx_off, tx.len()))?
-            } catch {
-                std.sys.IoError { kind, path } => {
-                    if !(kind is std.sys.IoKind.WouldBlock) {
-                        std.sys.Stdio.eprintln("bloody: pty write failed")
-                    }
-                    0u64
-                },
+        // Flush queued writes for every tab; the pty is non-blocking, so a full buffer waits.
+        let fi: u64 = 0u64
+        while fi < ios.len() {
+            while ios[fi].tx_off < ios[fi].tx.len() {
+                let from: u64 = ios[fi].tx_off
+                let to: u64 = ios[fi].tx.len()
+                let sent: u64 = try {
+                    ios[fi].pty.write_some(ios[fi].tx.view_range(from, to))?
+                } catch {
+                    std.sys.IoError { kind, path } => {
+                        if !(kind is std.sys.IoKind.WouldBlock) {
+                            std.sys.Stdio.eprintln("bloody: pty write failed")
+                        }
+                        0u64
+                    },
+                }
+                if sent == 0u64 {
+                    break
+                }
+                ios[fi].tx_off += sent
             }
-            if sent == 0u64 {
-                break
+            if ios[fi].tx_off >= ios[fi].tx.len() && ios[fi].tx.len() > 0u64 {
+                ios[fi].tx.clear()
+                ios[fi].tx_off = 0u64
             }
-            tx_off += sent
-        }
-        if tx_off >= tx.len() && tx.len() > 0u64 {
-            tx.clear()
-            tx_off = 0u64
+            fi += 1u64
         }
 
-        // Drain the pty.
-        let reads: u64 = 0u64
-        while reads < MAX_READS {
-            let got: std.Result<u64, std.sys.IoError> = try {
-                .Ok(p.read_some(mut rx)?)
-            } catch {
-                err => .Err(err),
-            }
-            match got {
-                .Ok(n) => {
-                    if n == 0u64 {
-                        open = false
+        // Drain every pty; a tab whose shell exited is collected and closed after the pass.
+        let dead: Vec<u64> = Vec.new<u64>()
+        let di: u64 = 0u64
+        while di < ios.len() {
+            let reads: u64 = 0u64
+            let eof: bool = false
+            while reads < MAX_READS {
+                let got: std.Result<u64, std.sys.IoError> = try {
+                    .Ok(ios[di].pty.read_some(mut rx)?)
+                } catch {
+                    err => .Err(err),
+                }
+                match got {
+                    .Ok(n) => {
+                        if n == 0u64 {
+                            eof = true
+                            break
+                        }
+                        app.tabs[di].term.feed(rx.view_of())
+                        rx.clear()
+                        if di == app.active {
+                            dirty = true
+                            app.blink_on = true
+                            last_blink = std.sys.Clock.now()
+                        }
+                        reads += 1u64
+                    },
+                    .Err(err) => {
+                        if !(err.kind is std.sys.IoKind.WouldBlock) {
+                            eof = true
+                        }
                         break
-                    }
-                    app.term.feed(rx.view_of())
-                    rx.clear()
-                    dirty = true
-                    app.blink_on = true
-                    last_blink = std.sys.Clock.now()
-                    reads += 1u64
-                },
-                .Err(err) => {
-                    if !(err.kind is std.sys.IoKind.WouldBlock) {
-                        open = false
-                    }
-                    break
-                },
+                    },
+                }
             }
+            if eof {
+                dead.push(di)
+            }
+            di += 1u64
+        }
+        if dead.len() > 0u64 {
+            let k: u64 = dead.len()
+            while k > 0u64 {
+                k -= 1u64
+                let idx: u64 = dead[k]
+                if idx < app.tabs.len() && idx < ios.len() {
+                    let old_len: u64 = app.tabs.len()
+                    let io_opt: Option<Io> = try { .Some(ios.swap_remove(idx)?) } catch { std.NotFound { .. } => .None }
+                    match io_opt {
+                        .Some(io) => close_io(io),
+                        .None => {},
+                    }
+                    let tab_opt: Option<Tab> = try { .Some(app.tabs.swap_remove(idx)?) } catch { std.NotFound { .. } => .None }
+                    match tab_opt {
+                        .Some(t) => { let _ = t },
+                        .None => {},
+                    }
+                    let new_len: u64 = app.tabs.len()
+                    if new_len == 0u64 {
+                        open = false
+                    } else if app.active >= new_len {
+                        app.active = new_len - 1u64
+                    } else if app.active == old_len - 1u64 && idx < old_len - 1u64 {
+                        app.active = idx
+                    }
+                }
+            }
+            if open && app.tabs.len() > 0u64 {
+                fit_tabs(mut app, mut ios)
+                sync_title(sh, app.tabs[app.active].term)
+            }
+            dirty = true
         }
 
         // Cursor blink: a solid cursor while output or typing is happening, then a slow pulse.
@@ -969,16 +1270,21 @@ priv fn run() -> u8 needs { ui.WindowHost, pty.PtySys, std.os.Libc, std.sys.Env,
         }
 
         if dirty {
-            evs.clear()
-            app.term.drain_events(mut evs)
-            for e in evs {
-                match e {
-                    .Title(t) => { let _ = sh.set_title(t) },
-                    .Reply(bytes) => { tx.push_bytes(bytes.view_of()) },
-                    _ => {},
+            let ei: u64 = 0u64
+            while ei < app.tabs.len() {
+                evs.clear()
+                app.tabs[ei].term.drain_events(mut evs)
+                for e in evs {
+                    match e {
+                        .Title(t) => { if ei == app.active { let _ = sh.set_title(t) } },
+                        .Reply(bytes) => { ios[ei].tx.push_bytes(bytes.view_of()) },
+                        _ => {},
+                    }
                 }
+                ei += 1u64
             }
-            app.term.snapshot_into(mut app.snap)
+            let ai: u64 = app.active
+            refresh_snap(mut app.tabs[ai])
             scene.invalidate()
             let kind: ui.engine.FrameKind = scene.step_host_with(app, mut sh, draw)
             // `step_host_with` lays out and encodes; nothing reaches the window until it is presented.
@@ -986,7 +1292,15 @@ priv fn run() -> u8 needs { ui.WindowHost, pty.PtySys, std.os.Libc, std.sys.Env,
             dirty = false
         }
 
-        let wait_ms: u64 = if dirty { 0u64 } else if tx_off < tx.len() { 1u64 } else { 100u64 }
+        let pending: bool = false
+        let pi: u64 = 0u64
+        while pi < ios.len() {
+            if ios[pi].tx_off < ios[pi].tx.len() {
+                pending = true
+            }
+            pi += 1u64
+        }
+        let wait_ms: u64 = if dirty { 0u64 } else if pending { 1u64 } else { 100u64 }
         let into: [ui.engine.HostEvent] = std.buf.slice_mut<ui.engine.HostEvent>(mut ev_buf, 0u64, EVENT_CAP)
         let count: u64 = sh.poll(wait_ms, mut into)
         let i: u64 = 0u64
@@ -995,8 +1309,12 @@ priv fn run() -> u8 needs { ui.WindowHost, pty.PtySys, std.os.Libc, std.sys.Env,
             i += 1u64
 
             if ev.kind == EV_PTY {
-                if wake is .Some(w) {
-                    let _ = w.rearm()
+                let wi: u64 = 0u64
+                while wi < ios.len() {
+                    if ios[wi].wake is .Some(w) {
+                        let _ = w.rearm()
+                    }
+                    wi += 1u64
                 }
             } else if ev.kind == ui.engine.EV_QUIT {
                 open = false
@@ -1011,99 +1329,151 @@ priv fn run() -> u8 needs { ui.WindowHost, pty.PtySys, std.os.Libc, std.sys.Env,
                 let h_pt: f32 = ev.b.to_f32() / 16.0
                 app.vw = w_pt
                 app.vh = h_pt
-                let nc: u64 = grid_dim(w_pt - app.conf.pad_x * 2.0, cell_w, 2u64)
-                let nr: u64 = grid_dim(h_pt - app.conf.pad_y * 2.0, cell_h, 1u64)
-                if nc != app.term.cols() || nr != app.term.rows() {
-                    app.term.resize(nr, nc)
-                    try {
-                        p.resize(pty.WinSize.new(nr.to_u16(), nc.to_u16()))?
-                        0u8
-                    } catch {
-                        std.sys.IoError { kind, path } => {
-                            std.sys.Stdio.eprintln("bloody: pty resize failed")
-                            0u8
-                        },
-                    }
-                }
+                fit_tabs(mut app, mut ios)
                 dirty = true
             } else if ev.kind == ui.engine.EV_KEY {
                 let mods: vt.KeyMods = mods_of(ev.mods)
                 let chord: bool = mods.ctrl || mods.alt || mods.super_key
                 let cmd_only: bool = mods.super_key && !mods.ctrl && !mods.alt
+                let ai: u64 = app.active
                 if cmd_only && (ev.a == 113i32 || ev.a == 81i32) {
                     open = false
+                } else if cmd_only && (ev.a == 116i32 || ev.a == 84i32) {
+                    // Cmd+T: a new tab inheriting the shell's working directory when known.
+                    let cwd: str = app.tabs[ai].term.cwd()
+                    let new_count: u64 = app.tabs.len() + 1u64
+                    let strip: f32 = if new_count > 1u64 { cell_h } else { 0.0 }
+                    let nc: u64 = grid_dim(app.vw - app.conf.pad_x * 2.0, cell_w, 2u64)
+                    let nr: u64 = grid_dim(app.vh - strip - app.conf.pad_y * 2.0, cell_h, 1u64)
+                    match open_io(mut sh, shell, nr, nc, cwd) {
+                        .Some(io) => {
+                            ios.push(io)
+                            app.tabs.push(new_tab(nr, nc, conf))
+                            app.active = app.tabs.len() - 1u64
+                            fit_tabs(mut app, mut ios)
+                            sync_title(sh, app.tabs[app.active].term)
+                            dirty = true
+                        },
+                        .None => {},
+                    }
                 } else if cmd_only && (ev.a == 119i32 || ev.a == 87i32) {
-                    open = false
-                } else if cmd_only && (ev.a == 102i32 || ev.a == 70i32) {
-                    app.searching = !app.searching
-                    query = ""
-                    app.query = query.clone()
-                    app.matches.clear()
-                    app.cur = 0u64
+                    if app.tabs.len() <= 1u64 {
+                        open = false
+                    } else {
+                        let idx: u64 = app.active
+                        let old_len: u64 = app.tabs.len()
+                        let io_opt: Option<Io> = try { .Some(ios.swap_remove(idx)?) } catch { std.NotFound { .. } => .None }
+                        match io_opt {
+                            .Some(io) => close_io(io),
+                            .None => {},
+                        }
+                        let tab_opt: Option<Tab> = try { .Some(app.tabs.swap_remove(idx)?) } catch { std.NotFound { .. } => .None }
+                        match tab_opt {
+                            .Some(t) => { let _ = t },
+                            .None => {},
+                        }
+                        let new_len: u64 = app.tabs.len()
+                        if app.active >= new_len {
+                            app.active = new_len - 1u64
+                        } else if app.active == old_len - 1u64 && idx < old_len - 1u64 {
+                            app.active = idx
+                        }
+                        fit_tabs(mut app, mut ios)
+                        sync_title(sh, app.tabs[app.active].term)
+                        dirty = true
+                    }
+                } else if cmd_only && mods.shift && (ev.a == 93i32 || ev.a == 125i32) {
+                    if app.tabs.len() > 1u64 {
+                        app.active = (app.active + 1u64) % app.tabs.len()
+                        sync_title(sh, app.tabs[app.active].term)
+                        dirty = true
+                    }
+                } else if cmd_only && mods.shift && (ev.a == 91i32 || ev.a == 123i32) {
+                    if app.tabs.len() > 1u64 {
+                        let nt: u64 = app.tabs.len()
+                        app.active = (app.active + nt - 1u64) % nt
+                        sync_title(sh, app.tabs[app.active].term)
+                        dirty = true
+                    }
+                } else if cmd_only && mods.shift && (ev.a == 104i32 || ev.a == 72i32) {
+                    if app.tabs[ai].hints.len() > 0u64 {
+                        app.tabs[ai].hints.clear()
+                    } else {
+                        app.tabs[ai].searching = false
+                        app.tabs[ai].query = ""
+                        app.tabs[ai].matches.clear()
+                        app.tabs[ai].cur = 0u64
+                        refresh_snap(mut app.tabs[ai])
+                        let hs: Vec<Hint> = collect_hints(app.tabs[ai].snap)
+                        app.tabs[ai].hints = hs
+                    }
                     dirty = true
-                } else if app.searching && cmd_only && (ev.a == 118i32 || ev.a == 86i32) {
+                } else if cmd_only && (ev.a == 102i32 || ev.a == 70i32) {
+                    app.tabs[ai].searching = !app.tabs[ai].searching
+                    app.tabs[ai].query = ""
+                    app.tabs[ai].matches.clear()
+                    app.tabs[ai].cur = 0u64
+                    app.tabs[ai].hints.clear()
+                    dirty = true
+                } else if app.tabs[ai].searching && cmd_only && (ev.a == 118i32 || ev.a == 86i32) {
                     if sh.clipboard_read() is .Some(text) {
-                        query.push(text[0..first_line_len(text)])
-                        let found: Vec<vt.SearchMatch> = find_matches(app.term, query)
-                        app.matches = found
-                        app.cur = 0u64
-                        app.query = query.clone()
-                        if app.matches.len() > 0u64 {
-                            reveal(mut app, app.matches[0])
+                        std.text.push(mut app.tabs[ai].query, text[0..first_line_len(text)])
+                        let found: Vec<vt.SearchMatch> = find_matches(app.tabs[ai].term, app.tabs[ai].query)
+                        app.tabs[ai].matches = found
+                        app.tabs[ai].cur = 0u64
+                        if app.tabs[ai].matches.len() > 0u64 {
+                            reveal(mut app, app.tabs[ai].matches[0])
                         }
                         dirty = true
                     }
-                } else if app.searching && cmd_only && (ev.a == 103i32 || ev.a == 71i32) {
-                    if app.matches.len() > 0u64 {
-                        let n: u64 = app.matches.len()
-                        app.cur = if mods.shift { (app.cur + n - 1u64) % n } else { (app.cur + 1u64) % n }
-                        reveal(mut app, app.matches[app.cur])
+                } else if app.tabs[ai].searching && cmd_only && (ev.a == 103i32 || ev.a == 71i32) {
+                    if app.tabs[ai].matches.len() > 0u64 {
+                        let n: u64 = app.tabs[ai].matches.len()
+                        app.tabs[ai].cur = if mods.shift { (app.tabs[ai].cur + n - 1u64) % n } else { (app.tabs[ai].cur + 1u64) % n }
+                        reveal(mut app, app.tabs[ai].matches[app.tabs[ai].cur])
                         dirty = true
                     }
-                } else if app.searching {
+                } else if app.tabs[ai].searching {
                     if ev.a == ui.engine.HOST_KEY_ESCAPE {
-                        app.searching = false
-                        query = ""
-                        app.query = query.clone()
-                        app.matches.clear()
-                        app.cur = 0u64
+                        app.tabs[ai].searching = false
+                        app.tabs[ai].query = ""
+                        app.tabs[ai].matches.clear()
+                        app.tabs[ai].cur = 0u64
                         dirty = true
                     } else if ev.a == ui.engine.HOST_KEY_ENTER || ev.a == 10i32 {
-                        if app.matches.len() > 0u64 {
-                            app.cur = (app.cur + 1u64) % app.matches.len()
-                            let m: vt.SearchMatch = app.matches[app.cur]
-                            reveal(mut app, m)
+                        if app.tabs[ai].matches.len() > 0u64 {
+                            app.tabs[ai].cur = (app.tabs[ai].cur + 1u64) % app.tabs[ai].matches.len()
+                            reveal(mut app, app.tabs[ai].matches[app.tabs[ai].cur])
                             dirty = true
                         }
                     } else if ev.a == ui.engine.HOST_KEY_BACKSPACE || ev.a == 8i32 {
-                        if query.len() > 0u64 {
-                            let cut: u64 = query.len() - 1u64
-                            while cut > 0u64 && (std.text.byte(query, cut) & 0xC0u8) == 0x80u8 {
+                        let qlen: u64 = app.tabs[ai].query.len()
+                        if qlen > 0u64 {
+                            let cut: u64 = qlen - 1u64
+                            while cut > 0u64 && (std.text.byte(app.tabs[ai].query, cut) & 0xC0u8) == 0x80u8 {
                                 cut -= 1u64
                             }
-                            let head: str = query[0..cut].clone()
-                            query = head
-                            app.query = query.clone()
-                            if query.len() == 0u64 {
-                                app.matches.clear()
+                            let head: str = app.tabs[ai].query[0..cut].clone()
+                            app.tabs[ai].query = head
+                            if app.tabs[ai].query.len() == 0u64 {
+                                app.tabs[ai].matches.clear()
                             } else {
-                                let found: Vec<vt.SearchMatch> = find_matches(app.term, query)
-                                app.matches = found
+                                let found: Vec<vt.SearchMatch> = find_matches(app.tabs[ai].term, app.tabs[ai].query)
+                                app.tabs[ai].matches = found
                             }
-                            app.cur = 0u64
-                            if app.matches.len() > 0u64 {
-                                let m: vt.SearchMatch = app.matches[0u64]
-                                reveal(mut app, m)
+                            app.tabs[ai].cur = 0u64
+                            if app.tabs[ai].matches.len() > 0u64 {
+                                reveal(mut app, app.tabs[ai].matches[0])
                             }
                             dirty = true
                         }
                     }
                 } else if cmd_only && (ev.a == 97i32 || ev.a == 65i32) {
-                    let nrows: u64 = app.term.rows()
-                    let ncols: u64 = app.term.cols()
+                    let nrows: u64 = app.tabs[ai].term.rows()
+                    let ncols: u64 = app.tabs[ai].term.cols()
                     if nrows > 0u64 && ncols > 0u64 {
-                        let last: u64 = app.term.scrollback_len() + nrows - 1u64
-                        app.term.set_selection(vt.Selection {
+                        let last: u64 = app.tabs[ai].term.scrollback_len() + nrows - 1u64
+                        app.tabs[ai].term.set_selection(vt.Selection {
                             anchor: vt.AbsPoint.new(0u64, 0u64),
                             focus: vt.AbsPoint.new(last, ncols - 1u64),
                             kind: .Char,
@@ -1112,68 +1482,85 @@ priv fn run() -> u8 needs { ui.WindowHost, pty.PtySys, std.os.Libc, std.sys.Env,
                     }
                 } else if cmd_only && (ev.a == 107i32 || ev.a == 75i32) {
                     // Cmd+K clears: the shell redraws its prompt on Ctrl+L.
-                    tx.push_byte(12u8)
-                    app.term.scroll(vt.ScrollTarget.Bottom)
+                    ios[ai].tx.push_byte(12u8)
+                    app.tabs[ai].term.scroll(vt.ScrollTarget.Bottom)
                     dirty = true
                 } else if cmd_only && (ev.a == 99i32 || ev.a == 67i32) {
-                    let text: str = app.term.selected_text()
+                    let text: str = app.tabs[ai].term.selected_text()
                     if text.len() > 0u64 {
                         let _ = sh.clipboard_write(text)
                     }
                 } else if cmd_only && (ev.a == 118i32 || ev.a == 86i32) {
                     if sh.clipboard_read() is .Some(text) {
-                        let out: std.bytes.Bytes = app.term.encode_paste(text)
-                        tx.push_bytes(out.view_of())
+                        let out: std.bytes.Bytes = app.tabs[ai].term.encode_paste(text)
+                        ios[ai].tx.push_bytes(out.view_of())
                     }
+                } else if app.tabs[ai].hints.len() > 0u64 {
+                    app.tabs[ai].hints.clear()
+                    dirty = true
                 } else if chord || is_named_key(ev.a) {
-                    if app.term.viewport_offset() > 0u64 {
-                        app.term.scroll(vt.ScrollTarget.Bottom)
+                    if app.tabs[ai].term.viewport_offset() > 0u64 {
+                        app.tabs[ai].term.scroll(vt.ScrollTarget.Bottom)
                         dirty = true
                     }
                     if key_of(ev.a, mods) is .Some(key) {
-                        let out: std.bytes.Bytes = app.term.encode_key(vt.KeyEvent {
+                        let out: std.bytes.Bytes = app.tabs[ai].term.encode_key(vt.KeyEvent {
                             key,
                             mods,
                             action: if (ev.mods & ui.engine.MOD_REPEAT) != 0u32 { .Repeat } else { .Press },
                         }, vt.OptionAsAlt.None)
-                        tx.push_bytes(out.view_of())
+                        ios[ai].tx.push_bytes(out.view_of())
                     }
                 }
                 app.blink_on = true
                 last_blink = std.sys.Clock.now()
             } else if ev.kind == ui.engine.EV_TEXT {
-                if app.searching {
+                let ai: u64 = app.active
+                if app.tabs[ai].hints.len() > 0u64 {
+                    let pick: u64 = 999u64
+                    if (ev.mods & MOD_CMD) == 0u32 {
+                        if ev.b >= 97i32 && ev.b <= 122i32 {
+                            pick = (ev.b - 97i32).to_u64()
+                        } else if ev.b >= 65i32 && ev.b <= 90i32 {
+                            pick = (ev.b - 65i32).to_u64()
+                        }
+                    }
+                    if pick < app.tabs[ai].hints.len() {
+                        let _ = sh.clipboard_write(app.tabs[ai].hints[pick].text)
+                    }
+                    app.tabs[ai].hints.clear()
+                    dirty = true
+                } else if app.tabs[ai].searching {
                     if (ev.mods & MOD_CMD) == 0u32 && ev.b > 31i32 && ev.b != 127i32 && ev.b <= 0x10FFFFi32
                         && (ev.b < 0xD800i32 || ev.b > 0xDFFFi32) {
-                        std.text.push_scalar(mut query, ev.b.to_u32())
-                        app.query = query.clone()
-                        let found: Vec<vt.SearchMatch> = find_matches(app.term, query)
-                                app.matches = found
-                        app.cur = 0u64
-                        if app.matches.len() > 0u64 {
-                            let m: vt.SearchMatch = app.matches[0u64]
-                            reveal(mut app, m)
+                        std.text.push_scalar(mut app.tabs[ai].query, ev.b.to_u32())
+                        let found: Vec<vt.SearchMatch> = find_matches(app.tabs[ai].term, app.tabs[ai].query)
+                        app.tabs[ai].matches = found
+                        app.tabs[ai].cur = 0u64
+                        if app.tabs[ai].matches.len() > 0u64 {
+                            reveal(mut app, app.tabs[ai].matches[0])
                         }
                         dirty = true
                     }
                 } else if (ev.mods & MOD_CMD) == 0u32 && ev.b > 31i32 && ev.b != 127i32 && ev.b <= 0x10FFFFi32
                     && (ev.b < 0xD800i32 || ev.b > 0xDFFFi32) {
                     let cp: u32 = ev.b.to_u32()
-                    let out: std.bytes.Bytes = app.term.encode_key(vt.KeyEvent {
+                    let out: std.bytes.Bytes = app.tabs[ai].term.encode_key(vt.KeyEvent {
                         key: vt.Key.Char(cp),
                         mods: mods_of(ev.mods),
                         text: std.text.from_scalar(cp),
                     }, vt.OptionAsAlt.None)
-                    tx.push_bytes(out.view_of())
+                    ios[ai].tx.push_bytes(out.view_of())
                 }
                 app.blink_on = true
                 last_blink = std.sys.Clock.now()
             } else if ev.kind == ui.engine.EV_SCROLL {
+                let ai: u64 = app.active
                 scroll_accum += (ev.b.to_f32() / 16.0) / cell_h
                 let lines: i64 = scroll_accum.to_i64()
                 if lines != 0i64 {
                     scroll_accum -= lines.to_f32()
-                    let modes: vt.Modes = app.term.modes()
+                    let modes: vt.Modes = app.tabs[ai].term.modes()
                     if modes.mouse_tracking is vt.MouseTracking.None {
                         if (modes.screen is vt.ActiveScreen.Alternate) && modes.alt_scroll && !mods_of(ev.mods).shift {
                             let seq: str = if lines > 0i64 {
@@ -1184,11 +1571,11 @@ priv fn run() -> u8 needs { ui.WindowHost, pty.PtySys, std.os.Libc, std.sys.Env,
                             let steps: u64 = if lines > 0i64 { lines.to_u64() } else { (0i64 - lines).to_u64() }
                             let k: u64 = 0u64
                             while k < steps {
-                                tx.push_str(seq)
+                                ios[ai].tx.push_str(seq)
                                 k += 1u64
                             }
                         } else {
-                            app.term.scroll(vt.ScrollTarget.Delta(lines))
+                            app.tabs[ai].term.scroll(vt.ScrollTarget.Delta(lines))
                             dirty = true
                         }
                     } else {
@@ -1196,26 +1583,42 @@ priv fn run() -> u8 needs { ui.WindowHost, pty.PtySys, std.os.Libc, std.sys.Env,
                         let steps: u64 = if lines > 0i64 { lines.to_u64() } else { (0i64 - lines).to_u64() }
                         let k: u64 = 0u64
                         while k < steps && k < 8u64 {
-                            let out: std.bytes.Bytes = app.term.encode_mouse(vt.MouseEvent {
+                            let out: std.bytes.Bytes = app.tabs[ai].term.encode_mouse(vt.MouseEvent {
                                 button,
                                 action: .Press,
                                 mods: mods_of(ev.mods),
                                 col: 0u64,
                                 row: 0u64,
                             })
-                            tx.push_bytes(out.view_of())
+                            ios[ai].tx.push_bytes(out.view_of())
                             k += 1u64
                         }
                     }
                 }
             } else if ev.kind == ui.engine.EV_DOWN || ev.kind == ui.engine.EV_UP || ev.kind == ui.engine.EV_MOVE {
+                let ai: u64 = app.active
                 let x: f32 = ev.a.to_f32() / 16.0
                 let y: f32 = ev.b.to_f32() / 16.0
-                let (ox, oy) = grid_origin(app.vw, app.vh, app.term.cols(), app.term.rows(), cell_w, cell_h, app.conf)
+                let strip: f32 = if app.tabs.len() > 1u64 { cell_h } else { 0.0 }
+                let (ox, oy) = grid_origin(app.vw, app.vh, app.tabs[ai].term.cols(), app.tabs[ai].term.rows(), cell_w, cell_h, app.conf, strip)
                 let col: u64 = grid_dim(x - ox, cell_w, 0u64)
                 let row: u64 = grid_dim(y - oy, cell_h, 0u64)
-                let modes: vt.Modes = app.term.modes()
-                if !(modes.mouse_tracking is vt.MouseTracking.None) {
+                let modes: vt.Modes = app.tabs[ai].term.modes()
+                if ev.kind == ui.engine.EV_DOWN && app.tabs.len() > 1u64 && y < cell_h {
+                    let nt: u64 = app.tabs.len()
+                    let gap: f32 = 4.0
+                    let avail: f32 = app.vw - app.conf.pad_x * 2.0
+                    let tw: f32 = (avail - gap * (nt.to_f32() - 1.0)) / nt.to_f32()
+                    let w: f32 = if tw > 200.0 { 200.0 } else { tw }
+                    if x >= app.conf.pad_x && w > 0.0 {
+                        let pick: u64 = ((x - app.conf.pad_x) / (w + gap)).to_u64()
+                        if pick < nt && pick != app.active {
+                            app.active = pick
+                            sync_title(sh, app.tabs[pick].term)
+                            dirty = true
+                        }
+                    }
+                } else if !(modes.mouse_tracking is vt.MouseTracking.None) {
                     let action: vt.MouseAction = if ev.kind == ui.engine.EV_DOWN {
                         .Press
                     } else if ev.kind == ui.engine.EV_UP {
@@ -1231,35 +1634,35 @@ priv fn run() -> u8 needs { ui.WindowHost, pty.PtySys, std.os.Libc, std.sys.Env,
                             .Middle => vt.MouseButton.Middle,
                             .Left => vt.MouseButton.Left,
                         }
-                        let out: std.bytes.Bytes = app.term.encode_mouse(vt.MouseEvent {
+                        let out: std.bytes.Bytes = app.tabs[ai].term.encode_mouse(vt.MouseEvent {
                             button,
                             action,
                             mods: mods_of(ev.mods),
                             col,
                             row,
                         })
-                        tx.push_bytes(out.view_of())
+                        ios[ai].tx.push_bytes(out.view_of())
                     }
                 } else if ev.kind == ui.engine.EV_DOWN && is_middle_button(ev.mods) {
                     if sh.clipboard_read() is .Some(text) {
-                        let out: std.bytes.Bytes = app.term.encode_paste(text)
-                        tx.push_bytes(out.view_of())
+                        let out: std.bytes.Bytes = app.tabs[ai].term.encode_paste(text)
+                        ios[ai].tx.push_bytes(out.view_of())
                     }
                 } else if ev.kind == ui.engine.EV_DOWN {
-                    let off: u64 = app.term.viewport_offset()
-                    let sb: u64 = app.term.scrollback_len()
+                    let off: u64 = app.tabs[ai].term.viewport_offset()
+                    let sb: u64 = app.tabs[ai].term.scrollback_len()
                     let top: u64 = if off >= sb { 0u64 } else { sb - off }
                     let at: vt.AbsPoint = vt.AbsPoint.new(top + row, col)
                     sel_anchor = at
                     dragging = true
-                    app.term.set_selection(vt.Selection { anchor: at, focus: at, kind: .Char })
+                    app.tabs[ai].term.set_selection(vt.Selection { anchor: at, focus: at, kind: .Char })
                     dirty = true
                 } else if ev.kind == ui.engine.EV_MOVE {
                     if dragging {
-                        let off: u64 = app.term.viewport_offset()
-                        let sb: u64 = app.term.scrollback_len()
+                        let off: u64 = app.tabs[ai].term.viewport_offset()
+                        let sb: u64 = app.tabs[ai].term.scrollback_len()
                         let top: u64 = if off >= sb { 0u64 } else { sb - off }
-                        app.term.set_selection(vt.Selection {
+                        app.tabs[ai].term.set_selection(vt.Selection {
                             anchor: sel_anchor,
                             focus: vt.AbsPoint.new(top + row, col),
                             kind: .Char,
@@ -1273,12 +1676,9 @@ priv fn run() -> u8 needs { ui.WindowHost, pty.PtySys, std.os.Libc, std.sys.Env,
         }
     }
 
-    if wake is .Some(w) {
-        w.close()
-    }
+    close_all(move ios)
     scene.close()
     sh.close()
-    let _ = p.kill_and_close()
     0u8
 }
 
@@ -1327,4 +1727,15 @@ test "conf_apply reads keys and ignores junk" {
     assert conf_apply(c, "unknown", "x").font_pt == 15.0
     assert conf_apply(c, "theme", "bone").bone
     assert !(conf_apply(c, "theme", "blood").bone)
+}
+
+test "collect_hints finds urls and shas" {
+    let t: vt.Terminal = vt.Terminal.new(4u64, 80u64)
+    t.feed_str("see https://example.com/x 9f3a2c1d and deadbeef plain\r\n")
+    let snap: vt.Snapshot = vt.Snapshot.empty()
+    t.snapshot_into(mut snap)
+    let hs: Vec<Hint> = collect_hints(snap)
+    assert hs.len() == 2u64
+    assert std.bytes.eq(hs[0].text, "https://example.com/x")
+    assert std.bytes.eq(hs[1].text, "9f3a2c1d")
 }
