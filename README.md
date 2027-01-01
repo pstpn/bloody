@@ -22,12 +22,13 @@ whole app is one file.
 
 ## Features
 
-| Feature | Screenshot |
-|---|---|
-| **Scrollback search** — Cmd+F, match highlights and a counter, Enter / Cmd+G and Shift+Cmd+G to step, Cmd+V in the field, Esc to close | ![scrollback search](assets/screen-search.png) |
-| **Quick-select hints** — Cmd+Shift+H labels URLs and git SHAs, press the letter to copy | ![quick-select hints](assets/screen-hints.png) |
-| **Tabs** — Cmd+T, Cmd+W, Cmd+Shift+[ / ], click to switch; one pty and scrollback per tab | ![tabs](assets/screen-tabs.png) |
-| **Two themes** — `blood` (dark) and `bone` (light), selected in the config file | ![bone theme](assets/screen-bone.png) |
+| **Scrollback search** | **Quick-select hints** |
+|:---:|:---:|
+| ![scrollback search](assets/screen-search.png) | ![quick-select hints](assets/screen-hints.png) |
+| Cmd+F, match highlights and a counter, Enter / Cmd+G and Shift+Cmd+G to step, Cmd+V in the field, Esc to close | Cmd+Shift+H labels URLs and git SHAs, press the letter to copy |
+| **Tabs** | **Two themes** |
+| ![tabs](assets/screen-tabs.png) | ![bone theme](assets/screen-bone.png) |
+| Cmd+T, Cmd+W, Cmd+Shift+[ / ], click to switch; one pty and scrollback per tab | `blood` (dark) and `bone` (light), selected in the config file |
 
 ## Install
 
