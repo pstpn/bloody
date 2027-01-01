@@ -14,7 +14,7 @@ One window, one shell, no daemon.
 - [x] Two palettes, blood and bone, applied through `vt.set_palette`
 - [x] Real bold, italic and bold-italic faces; wide scalars pinned to the column grid
 - [x] Cursor: shape from the config, blink, hollow while unfocused
-- [x] Underline, strike, reverse video, dim, background spans
+- [x] Underline (single, double, curly, dotted, dashed, coloured), strike, reverse video, dim, background spans
 - [x] Scrollbar thumb while the viewport is in the history
 - [x] Title from the shell, replies to terminal queries
 - [x] `~/.config/bloody/bloody.conf`
@@ -61,6 +61,7 @@ Each item is one small change to `main.blood` unless noted.
 - The renderer paints one text run at a time, and pinned runs one scalar at a time. A line of
   dense CJK produces many paint calls; measure before adding a batching layer.
 - `vt` and `ui` are pre-alpha. A toolchain bump can change signatures; CI pins 0.0.28.
-- Curly, dotted and dashed underlines are drawn as a single line.
+- The curly underline is a 1 pt zigzag of rectangles, not a curve, so on a large font size it can read as stepped.
+- Wide glyphs sit about 1 pt left of their two-cell centre; centring them means measuring every glyph every frame.
 - The font family is bound once at start, and a family without real Bold/Italic faces falls back
   to the regular face with a weight trait, which the host may ignore.

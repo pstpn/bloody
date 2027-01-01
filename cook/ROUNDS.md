@@ -124,3 +124,35 @@ Open for round 5:
 - Wide glyphs sit about 1 pt left of their two-cell centre.
 - Curly, dotted and dashed underlines are drawn as a single line.
 - Bone `b.white` is 2.71:1, usable as a background only.
+
+## Round 5 — one red on screen, legible greys, exact grid
+
+Critic on round 4 (fresh context, five stills): palette 4 (bone), type 7, layout 5 (bone),
+detail 7, restraint 3 (bone). Verdict: it holds up as a deliberately designed terminal, but its
+own test content and the light theme's greys undermine it. The single change that would help
+most: delete the filled red swatch and re-derive the ANSI reds from the cursor's hue.
+
+Fixed:
+- ANSI reds re-derived from the cursor hue, lower saturation and value only: dark 1 `#A8443B`,
+  9 `#C46A60`; bone 1 `#8E3A30`, 9 `#A8493C`. The cursor stays the only 80 %-saturated red.
+- Grey ladders rebuilt as monotonic contrast ladders: dark 0 `#6B5F61`, 8 `#8C8382`; bone 0
+  `#241A1C`, 8 `#4A4244`, 7 `#6E6664`, 15 `#8A8280`.
+- The filled red swatch is gone from the sample; the second truecolour token too.
+- `padding-x` now sets both axes, so a config that sets only `padding-x` stays symmetric.
+- The window is sized to the grid at startup, so no dead strip sits under the last row.
+- Underline styles: single, double, curly, dotted, dashed, with `Style.underline_color()`.
+
+Stills: `cook/stills/r05/{blood,bone,scrolled,unfocused,blinkoff}.png`. Inspected blood and bone:
+one saturated element (the cursor), legible greys in both themes, symmetric padding, four
+underline styles, no filled swatch.
+
+Decisions:
+- The critic's red pair inverts the round 3 rule for bone only (bright red is lighter than
+  normal red there); accepted, because hue agreement with the cursor matters more than the rule.
+- The window is snapped once at startup, not on every resize, so a user resize cannot fight it.
+- Wide-glyph centring stays out: it needs a text measurement per glyph per frame.
+
+Open for round 6:
+- Wide glyphs sit about 1 pt left of their two-cell centre.
+- The curly underline is a 1 pt zigzag, not a curve.
+- Bone `b.white` is 3.1:1, usable as a background only.

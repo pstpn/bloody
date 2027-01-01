@@ -47,7 +47,7 @@ optional; a missing file keeps the defaults, and an unknown key or a bad value i
 ```ini
 font = Menlo          # any installed monospace family
 font-size = 13
-padding-x = 18
+padding-x = 18        # sets both axes; a later padding-y overrides the vertical one
 padding-y = 18
 cursor = block         # block | bar | underline
 blink = true
