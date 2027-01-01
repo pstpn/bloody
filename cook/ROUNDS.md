@@ -156,3 +156,31 @@ Open for round 6:
 - Wide glyphs sit about 1 pt left of their two-cell centre.
 - The curly underline is a 1 pt zigzag, not a curve.
 - Bone `b.white` is 3.1:1, usable as a background only.
+
+## Round 6 — scrollback search
+
+Focus: the first feature round. Search in the scrollback, since `vt` already has `find_all`.
+
+Done:
+- Cmd+F opens a find bar at the bottom: label, query, and a right-aligned counter (`n/m`, or
+  `no matches`).
+- Typing edits the query; matches are recomputed with `vt.Terminal.find_all` and the current
+  match is revealed in the middle of the screen. Enter steps to the next match, Backspace edits,
+  Esc closes. While the bar is open, keys go to it, not to the shell.
+- Matches are painted with the neutral thumb colour (0.85 alpha for the current one, 0.42 for
+  the rest), so the cursor stays the only saturated thing on screen.
+- `--shot out.png search` renders the bar with the query `wide`.
+
+Stills: `cook/stills/r06/{blood,bone,scrolled,unfocused,blinkoff,search}.png`. The search still
+was inspected: bar, counter `1/1` and the highlight on `wide` are as specified.
+
+Decisions:
+- `find_all` on every keystroke instead of `search_start` / `search_step`: simpler, and the
+  budget only matters on a scrollback far larger than the default 10 000 lines.
+- The query lives in an owned local and is pushed into `App` with `.clone()`; reading the field
+  and writing another field in the same step is refused by the borrow checker.
+
+Open for round 7:
+- The round 5 critic has not reported yet; its findings still have to be folded in.
+- Wide glyphs ~1 pt left of centre, curly underline is a zigzag, bone `b.white` 3.1:1.
+- Tabs, splits, hyperlinks, IME preedit, keybindings and a latency harness are not built.

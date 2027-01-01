@@ -48,6 +48,10 @@ struct App {
     vh: f32,
     focused: bool,
     blink_on: bool,
+    searching: bool,
+    query: str,
+    matches: Vec<vt.SearchMatch>,
+    cur: u64,
 }
 
 priv fn default_conf() -> Conf {
@@ -404,6 +408,7 @@ priv fn draw(app: App, mut v: ui.View<u8>) {
     let cur_hollow: bool = has_cur && !app.focused
     let block_here: bool = cur_solid && cur_block && cur_col < cols
 
+    let thumb: vt.Rgb = thumb_rgb(conf.bone)
     let sel: Option<vt.Selection> = term.selection()
     let root: ui.StyleId = v.style(ui.Style { bg: .Some(ui_col(base_bg)), clip_children: true })
     v.stack("root", ui.Box { style: root, w: .Fill, h: .Fill }) { mut v =>
@@ -434,6 +439,22 @@ priv fn draw(app: App, mut v: ui.View<u8>) {
                     if c1 > c0 {
                         paint_span(mut v, pad_x + c0.to_f32() * cw, y, (c1 - c0).to_f32() * cw, ch, ui.Color.srgb(cur_rgb.r, cur_rgb.g, cur_rgb.b, 0.38))
                     }
+                }
+            }
+
+            // 2.5 Search matches, neutral so the cursor stays the only saturated thing.
+            // shortcut: every row scans the whole match list; bucket by row if the latency
+            // harness ever shows a frame cost with a very common query.
+            if app.searching {
+                let abs_row: u64 = top + r
+                let mi: u64 = 0u64
+                while mi < app.matches.len() {
+                    let m: vt.SearchMatch = app.matches[mi]
+                    if m.abs_row == abs_row && m.end_col > m.start_col {
+                        let alpha: f32 = if mi == app.cur { 0.85 } else { 0.42 }
+                        paint_span(mut v, pad_x + m.start_col.to_f32() * cw, y, (m.end_col - m.start_col).to_f32() * cw, ch, ui.Color.srgb(thumb.r, thumb.g, thumb.b, alpha))
+                    }
+                    mi += 1u64
                 }
             }
 
@@ -543,7 +564,35 @@ priv fn draw(app: App, mut v: ui.View<u8>) {
             let thumb_h: f32 = if raw_h < 24.0 { 24.0 } else { raw_h }
             let span: f32 = if track_h > thumb_h { track_h - thumb_h } else { 0.0 }
             let frac: f32 = off.to_f32() / sb.to_f32()
-            paint_round(mut v, app.vw - 8.0, pad_y + span * (1.0 - frac), 4.0, thumb_h, ui_col(thumb_rgb(conf.bone)), 2.0)
+            paint_round(mut v, app.vw - 8.0, pad_y + span * (1.0 - frac), 4.0, thumb_h, ui_col(thumb), 2.0)
+        }
+
+        // 7. Find bar, only while searching.
+        if app.searching {
+            let bar_h: f32 = ch + 12.0
+            let by: f32 = app.vh - bar_h
+            paint_span(mut v, 0.0, by, app.vw, bar_h, ui_col(blend(base_bg, base_fg, 0.16)))
+            let label: str = std.text.with_capacity(app.query.len() + 16u64)
+            label.push("find  ")
+            label.push(app.query)
+            paint_run_text(mut v, label, pad_x, by + 6.0, app.vw - pad_x * 2.0, ch, ui_col(base_fg), FACE_REGULAR, pt)
+            let count: str = std.text.with_capacity(32u64)
+            if app.matches.len() == 0u64 {
+                if app.query.len() > 0u64 {
+                    count.push("no matches")
+                }
+            } else {
+                std.text.push_u64(mut count, app.cur + 1u64)
+                count.push("/")
+                std.text.push_u64(mut count, app.matches.len())
+            }
+            if count.len() > 0u64 {
+                let _ = v.paint_text(count, ui.PaintText {
+                    at: ui.Rect.new(pad_x, by + 6.0, app.vw - pad_x * 2.0, ch),
+                    color: ui_col(blend(base_fg, base_bg, 0.35)),
+                    font: ui.Font { scale: 1.0, face: FACE_REGULAR, size_pt: pt, align: ui.TextAlign.Right, explicit_face: true },
+                })
+            }
         }
     }
 }
@@ -627,6 +676,10 @@ priv fn shot(png: str, mode: str) -> u8 needs { ui.WindowHost, std.sys.Stdio, st
         vh: WIN_H,
         focused: true,
         blink_on: true,
+        searching: false,
+        query: "",
+        matches: Vec.new<vt.SearchMatch>(),
+        cur: 0u64,
     }
     app.term.feed_str("\x1b[1;32mbloody\x1b[0m \x1b[2m0.1\x1b[0m  \x1b[94mvt\x1b[0m + \x1b[3mpty\x1b[0m + \x1b[1;3mui\x1b[0m\r\n")
     app.term.feed_str("\x1b[1mbold\x1b[0m \x1b[3mitalic\x1b[0m \x1b[1;3mbold italic\x1b[0m plain \x1b[2mdim\x1b[0m \x1b[4munderline\x1b[0m \x1b[9mstrike\x1b[0m\r\n")
@@ -648,6 +701,12 @@ priv fn shot(png: str, mode: str) -> u8 needs { ui.WindowHost, std.sys.Stdio, st
     if mode == "unfocused" {
         app.focused = false
     }
+    if mode == "search" {
+        app.searching = true
+        app.query = "wide"
+        app.matches = app.term.find_all(app.query)
+        app.cur = 0u64
+    }
     if mode == "blinkoff" {
         app.blink_on = false
     }
@@ -666,6 +725,17 @@ priv fn shot(png: str, mode: str) -> u8 needs { ui.WindowHost, std.sys.Stdio, st
         return 1u8
     }
     0u8
+}
+
+/// Scrolls the viewport so a search match sits in the middle of the screen.
+priv fn reveal(mut app: App, m: vt.SearchMatch) {
+    let sb: u64 = app.term.scrollback_len()
+    let half: u64 = app.term.rows() / 2u64
+    let want: u64 = if sb > m.abs_row + half { sb - m.abs_row - half } else { 0u64 }
+    let have: u64 = app.term.viewport_offset()
+    if want != have {
+        app.term.scroll(vt.ScrollTarget.Delta(want.to_i64() - have.to_i64()))
+    }
 }
 
 priv fn run() -> u8 needs { ui.WindowHost, pty.PtySys, std.os.Libc, std.sys.Env, std.sys.Stdio, std.sys.Fs, std.sys.Clock } {
@@ -736,11 +806,16 @@ priv fn run() -> u8 needs { ui.WindowHost, pty.PtySys, std.os.Libc, std.sys.Env,
         vh: WIN_H,
         focused: true,
         blink_on: true,
+        searching: false,
+        query: "",
+        matches: Vec.new<vt.SearchMatch>(),
+        cur: 0u64,
     }
 
     let dirty: bool = true
     let open: bool = true
     let dragging: bool = false
+    let query: str = ""
     let sel_anchor: vt.AbsPoint = vt.AbsPoint.new(0u64, 0u64)
     let scroll_accum: f32 = 0.0
     let last_blink: u64 = std.sys.Clock.now()
@@ -865,7 +940,51 @@ priv fn run() -> u8 needs { ui.WindowHost, pty.PtySys, std.os.Libc, std.sys.Env,
             } else if ev.kind == ui.engine.EV_KEY {
                 let mods: vt.KeyMods = mods_of(ev.mods)
                 let chord: bool = mods.ctrl || mods.alt || mods.super_key
-                if mods.super_key && !mods.ctrl && !mods.alt && (ev.a == 99i32 || ev.a == 67i32) {
+                if mods.super_key && !mods.ctrl && !mods.alt && (ev.a == 102i32 || ev.a == 70i32) {
+                    app.searching = !app.searching
+                    query = ""
+                    app.query = query.clone()
+                    app.matches.clear()
+                    app.cur = 0u64
+                    dirty = true
+                } else if app.searching {
+                    if ev.a == ui.engine.HOST_KEY_ESCAPE {
+                        app.searching = false
+                        query = ""
+                        app.query = query.clone()
+                        app.matches.clear()
+                        app.cur = 0u64
+                        dirty = true
+                    } else if ev.a == ui.engine.HOST_KEY_ENTER || ev.a == 10i32 {
+                        if app.matches.len() > 0u64 {
+                            app.cur = (app.cur + 1u64) % app.matches.len()
+                            let m: vt.SearchMatch = app.matches[app.cur]
+                            reveal(mut app, m)
+                            dirty = true
+                        }
+                    } else if ev.a == ui.engine.HOST_KEY_BACKSPACE || ev.a == 8i32 {
+                        if query.len() > 0u64 {
+                            let cut: u64 = query.len() - 1u64
+                            while cut > 0u64 && (std.text.byte(query, cut) & 0xC0u8) == 0x80u8 {
+                                cut -= 1u64
+                            }
+                            let head: str = query[0..cut].clone()
+                            query = head
+                            app.query = query.clone()
+                            if query.len() == 0u64 {
+                                app.matches.clear()
+                            } else {
+                                app.matches = app.term.find_all(query)
+                            }
+                            app.cur = 0u64
+                            if app.matches.len() > 0u64 {
+                                let m: vt.SearchMatch = app.matches[0u64]
+                                reveal(mut app, m)
+                            }
+                            dirty = true
+                        }
+                    }
+                } else if mods.super_key && !mods.ctrl && !mods.alt && (ev.a == 99i32 || ev.a == 67i32) {
                     let text: str = app.term.selected_text()
                     if text.len() > 0u64 {
                         let _ = sh.clipboard_write(text)
@@ -888,7 +1007,20 @@ priv fn run() -> u8 needs { ui.WindowHost, pty.PtySys, std.os.Libc, std.sys.Env,
                 app.blink_on = true
                 last_blink = std.sys.Clock.now()
             } else if ev.kind == ui.engine.EV_TEXT {
-                if (ev.mods & MOD_CMD) == 0u32 && ev.b > 31i32 && ev.b != 127i32 && ev.b <= 0x10FFFFi32
+                if app.searching {
+                    if (ev.mods & MOD_CMD) == 0u32 && ev.b > 31i32 && ev.b != 127i32 && ev.b <= 0x10FFFFi32
+                        && (ev.b < 0xD800i32 || ev.b > 0xDFFFi32) {
+                        std.text.push_scalar(mut query, ev.b.to_u32())
+                        app.query = query.clone()
+                        app.matches = app.term.find_all(query)
+                        app.cur = 0u64
+                        if app.matches.len() > 0u64 {
+                            let m: vt.SearchMatch = app.matches[0u64]
+                            reveal(mut app, m)
+                        }
+                        dirty = true
+                    }
+                } else if (ev.mods & MOD_CMD) == 0u32 && ev.b > 31i32 && ev.b != 127i32 && ev.b <= 0x10FFFFi32
                     && (ev.b < 0xD800i32 || ev.b > 0xDFFFi32) {
                     let cp: u32 = ev.b.to_u32()
                     let out: std.bytes.Bytes = app.term.encode_key(vt.KeyEvent {

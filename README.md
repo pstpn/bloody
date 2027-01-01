@@ -35,6 +35,7 @@ blood build bloody.main -o bloody --release --opt 3 --lto thin
 | window focus | the cursor turns hollow and stops blinking |
 | Cmd+C | copy the selection |
 | Cmd+V | paste |
+| Cmd+F | find in the scrollback; Enter jumps to the next match, Esc closes |
 | resize the window | the shell is resized with it |
 
 The shell is `$SHELL`, or `/bin/zsh`. `TERM=xterm-256color`, `COLORTERM=truecolor`.
@@ -58,7 +59,7 @@ theme = blood          # blood (dark) | bone (light)
 Dev modes:
 
 ```sh
-bloody --shot out.png          # render a fixed screen offscreen, write a PNG (honours the config)
+bloody --shot out.png [scrolled|unfocused|blinkoff|search]   # render a fixed screen offscreen, write a PNG
 bloody --bench file [rounds]   # parser + grid throughput on a file of terminal output
 ```
 

@@ -10,6 +10,7 @@ One window, one shell, no daemon.
 - [x] Keys: named keys, Ctrl/Alt/Cmd chords, printable text
 - [x] Mouse: wheel scrollback, left-drag selection, mouse reports when the app asks for them
 - [x] Cmd+C / Cmd+V, bracketed paste through `vt`
+- [x] Scrollback search: Cmd+F find bar, Enter jumps to the next match, Esc closes
 - [x] Resize: grid, pty and metrics follow the window
 - [x] Two palettes, blood and bone, applied through `vt.set_palette`
 - [x] Real bold, italic and bold-italic faces; wide scalars pinned to the column grid
@@ -34,14 +35,12 @@ Budgets v0 was built against, all currently met:
 
 Each item is one small change to `main.blood` unless noted.
 
-1. **Scrollback search.** `vt` already has `search_start` / `search_step` / `find_all`; the UI is a
-   find bar and a highlighted match.
-2. **Hyperlinks.** `RowSnapshot.links` is already in the snapshot; add hover and Cmd+click.
-3. **IME preedit.** `EV_PREEDIT` / `EV_COMMIT` exist in the host; draw the composing string.
-4. **Keybindings.** A `[keys]` section in the config, so copy, paste and scroll are rebindable.
-5. **Tabs, then splits.** `App` is one terminal plus one snapshot, so a tab is an `App` per tab
+1. **Hyperlinks.** `RowSnapshot.links` is already in the snapshot; add hover and Cmd+click.
+2. **IME preedit.** `EV_PREEDIT` / `EV_COMMIT` exist in the host; draw the composing string.
+3. **Keybindings.** A `[keys]` section in the config, so copy, paste and scroll are rebindable.
+4. **Tabs, then splits.** `App` is one terminal plus one snapshot, so a tab is an `App` per tab
    and a split is two scenes in one window.
-7. **Latency harness.** Inject a key, screenshot, diff: gives a real key-to-screen number to
+5. **Latency harness.** Inject a key, screenshot, diff: gives a real key-to-screen number to
    hold the frame policy against.
 
 ## Out of scope
