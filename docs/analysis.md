@@ -12,7 +12,7 @@ section for exactly what that covers.
 
 | Terminal | Stack | Platform | App size | Throughput | Memory at rest | Start to shell |
 |---|---|---|---|---|---|---|
-| **bloody 0.1** | Blood, Metal | macOS | 2.40 MB binary | 360 MB/s parse+grid | 59 MB | 40–50 ms to first frame |
+| **bloody 0.1** | Blood, Metal | macOS | 2.45 MB binary | 90 MB/s end-to-end, 360 MB/s parse+grid | 141 MB | 222 ms |
 | Tern | Rust, AppKit + Metal | macOS | 1.6 MB app / 1.3 MB binary | 302.8 MB/s plain, 391 dense, 377 CJK, 266 coloured | 30.7 MB (41.3 with full scrollback) | 56 ms |
 | Rio 0.5.29 | Rust, wgpu | macOS/Linux/BSD | — | 296 MB/s | 33.9 MB | 190 ms |
 | Ghostty 1.4.0 | Zig, Metal/OpenGL | macOS/Linux | — | 166.7 MB/s | 71.8 MB | 184 ms |
@@ -74,19 +74,43 @@ else in the workspace depends on it.
 
 Not in v0: tabs, splits, hyperlinks, IME preedit, keybindings, kitty graphics, remote sessions.
 
+## Measured on the same machine
+
+macOS 27.0.1, Apple M3 Pro (M3 Pro, 18 GB), default settings of each terminal, same 24 MB
+ANSI-coloured file. Harness: `scripts/bench.py`. Runs were taken while the machine was busy
+(load average 4–10), so absolute numbers move with load; the ratios hold.
+
+| Terminal | Version | Throughput (MB/s) | Launch to window (ms) | Memory at rest (MB) | App size (MB) |
+|---|---|---:|---:|---:|---:|
+| bloody | 0.1.0 | 90 | 222 | 141 | 2.5 |
+| Ghostty | 1.4.0 | 114 | 322 | 163 | 69.0 |
+| Alacritty | 0.17.0 | 99 | 235 | 74 | 14.6 |
+| kitty | 0.51.1 | 84 | 493 | 180 | 387.9 |
+| WezTerm | 20240203 | 42 | 274 | 59 | 266.1 |
+| Terminal.app | 27.0.1 | 19 | 411 | 42 | 7.6 |
+| iTerm2 | 3.7.2 | 10 | 647 | 94 | 199.7 |
+
+- **Throughput**: time for `cat` of the 24 MB ANSI-coloured file to finish writing into the
+  terminal's pty, median of 3–5 runs. The pty backpressure includes the parser and the render
+  loop, but not a frame-level latency measurement.
+- **Launch to window**: spawn to first on-screen window via `CGWindowListCopyWindowInfo`,
+  median of 3 runs; the shell prompt is not included.
+- **Memory**: `footprint` `phys_footprint` of the main process with one idle shell after 3.5 s.
+- **App size**: total size of the `.app` bundle.
+
 ## Bloody's own numbers, and what they cover
 
-- **360 MB/s** — `bloody --bench` on a 24 MB file of coloured output: `vt.Terminal.feed` in
-  64 KiB chunks plus one `snapshot_into` per round, single thread, no window, no GPU. The
-  default (non-release) build measures 287 MB/s. This is the same shape as vtebench and kitty's
-  parser benchmark, so it is comparable with published parser figures, not with end-to-end
-  rendering figures. It is load-dependent: the same binary measures 184–302 MB/s while the machine
-  is busy (load average above 20).
-- **59 MB** — `footprint` on a running instance with an idle zsh: `phys_footprint` 59 MB,
-  peak 154 MB during startup (Metal/AppKit allocations). RSS is mostly shared framework pages.
-- **40–50 ms** — `bloody --shot`: process start, window open, Metal init, one frame, PNG out.
-  It excludes shell spawn and the first prompt.
-- **2.40 MB** — the release binary, `blood build --release --opt 3 --lto thin`.
+- **360 MB/s** — `bloody --bench` on the 24 MB file of coloured output: `vt.Terminal.feed` in
+  64 KiB chunks plus one `snapshot_into` per round, single thread, no window, no GPU. This is
+  the same shape as vtebench and kitty's parser benchmark, so it is comparable with published
+  parser figures, not with end-to-end rendering figures. It is load-dependent.
+- **90 MB/s** — end-to-end throughput in the table above: the same 24 MB file written through a
+  pty into the real window, with frame pacing (one frame per 16 ms during a flood) and batched
+  reads.
+- **141 MB** — `footprint` on a running instance with an idle zsh after 3.5 s; RSS is mostly
+  shared framework pages and Metal buffers. Earlier builds without the present fix measured
+  59 MB at rest because nothing was ever drawn.
+- **222 ms** — launch to first on-screen window in the table above.
+- **2.45 MB** — the release binary, `blood build --release --opt 3 --lto thin`.
 
-Not measured yet: key-to-screen latency with a high-speed camera or an input-injection harness,
-and throughput with rendering in the loop.
+Not measured yet: key-to-screen latency with a high-speed camera or an input-injection harness.
