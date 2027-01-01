@@ -941,7 +941,9 @@ priv fn run() -> u8 needs { ui.WindowHost, pty.PtySys, std.os.Libc, std.sys.Env,
             }
             app.term.snapshot_into(mut app.snap)
             scene.invalidate()
-            let _ = scene.step_host_with(app, mut sh, draw)
+            let kind: ui.engine.FrameKind = scene.step_host_with(app, mut sh, draw)
+            // `step_host_with` lays out and encodes; nothing reaches the window until it is presented.
+            let _ = sh.present(mut scene, kind, app.focused)
             dirty = false
         }
 

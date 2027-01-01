@@ -54,6 +54,7 @@ Each item is one small change to `main.blood` unless noted.
 
 ## Risks to watch
 
+- `Scene.step_host_with` only lays out and encodes; a frame reaches the window only after `Window.present`. Skipping it left the real window black while `--shot` still rendered, because `--shot` presents offscreen.
 - Parsing happens on the UI thread. It is fast (360 MB/s) and keeps the code single-threaded,
   but a pathological escape sequence storm will delay a frame. Move `feed` to a worker only if
   the latency harness shows it matters.
