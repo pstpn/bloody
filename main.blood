@@ -20,6 +20,7 @@ priv const EVENT_CAP: u64 = 256u64
 priv const READ_CAP: u64 = 262144u64
 priv const MAX_READS: u64 = 16u64
 priv const BLINK_NS: u64 = 530000000u64
+priv const MATCH_CAP: u64 = 2048u64
 priv const MOD_CMD: u32 = 1u32
 priv const MOD_SHIFT: u32 = 2u32
 priv const MOD_OPT: u32 = 4u32
@@ -371,11 +372,19 @@ priv fn paint_pinned(
 
 /// Snaps a point to whole device pixels, so boxes land on the grid the host rasterises on.
 priv fn snap_lo(v: f32, dpx: f32) -> f32 {
-    (v * dpx).to_u64().to_f32() / dpx
+    let p: f32 = v * dpx
+    if !(dpx > 0.0) || !std.f32.is_finite(p) || !(p >= 0.0) || !(p < 1.0e7) {
+        return v
+    }
+    p.to_u64().to_f32() / dpx
 }
 
 priv fn snap_hi(v: f32, dpx: f32) -> f32 {
-    (v * dpx + 0.5).to_u64().to_f32() / dpx
+    let p: f32 = v * dpx + 0.5
+    if !(dpx > 0.0) || !std.f32.is_finite(p) || !(p >= 0.0) || !(p < 1.0e7) {
+        return v
+    }
+    p.to_u64().to_f32() / dpx
 }
 
 /// Centres the grid in the padded viewport, so the slack is split evenly instead of pooling
@@ -750,7 +759,8 @@ priv fn shot(png: str, mode: str) -> u8 needs { ui.WindowHost, std.sys.Stdio, st
     if mode == "search" {
         app.searching = true
         app.query = "wide"
-        app.matches = app.term.find_all(app.query)
+        let found: Vec<vt.SearchMatch> = find_matches(app.term, app.query)
+        app.matches = found
         app.cur = 0u64
     }
     if mode == "blinkoff" {
@@ -774,6 +784,35 @@ priv fn shot(png: str, mode: str) -> u8 needs { ui.WindowHost, std.sys.Stdio, st
 }
 
 /// Scrolls the viewport so a search match sits in the middle of the screen.
+/// Matches for the find bar. shortcut: the list is capped, because a one-letter query over a long
+/// scrollback costs a full scan per keystroke and an O(rows x matches) walk per frame; switch to
+/// `search_start` / `search_step` with a row budget when the cap bites.
+priv fn first_line_len(text: str) -> u64 {
+    let i: u64 = 0u64
+    while i < text.len() && std.text.byte(text, i) != 10u8 && std.text.byte(text, i) != 13u8 {
+        i += 1u64
+    }
+    i
+}
+
+priv fn is_middle_button(mods: u32) -> bool {
+    match ui.engine.button_from_mods(mods) {
+        .Middle => true,
+        _ => false,
+    }
+}
+
+priv fn find_matches(term: vt.Terminal, query: str) -> Vec<vt.SearchMatch> {
+    let all: Vec<vt.SearchMatch> = term.find_all(query)
+    let out: Vec<vt.SearchMatch> = Vec.new<vt.SearchMatch>()
+    let i: u64 = 0u64
+    while i < all.len() && i < MATCH_CAP {
+        out.push(all[i])
+        i += 1u64
+    }
+    out
+}
+
 priv fn reveal(mut app: App, m: vt.SearchMatch) {
     let sb: u64 = app.term.scrollback_len()
     let half: u64 = app.term.rows() / 2u64
@@ -990,13 +1029,37 @@ priv fn run() -> u8 needs { ui.WindowHost, pty.PtySys, std.os.Libc, std.sys.Env,
             } else if ev.kind == ui.engine.EV_KEY {
                 let mods: vt.KeyMods = mods_of(ev.mods)
                 let chord: bool = mods.ctrl || mods.alt || mods.super_key
-                if mods.super_key && !mods.ctrl && !mods.alt && (ev.a == 102i32 || ev.a == 70i32) {
+                let cmd_only: bool = mods.super_key && !mods.ctrl && !mods.alt
+                if cmd_only && (ev.a == 113i32 || ev.a == 81i32) {
+                    open = false
+                } else if cmd_only && (ev.a == 119i32 || ev.a == 87i32) {
+                    open = false
+                } else if cmd_only && (ev.a == 102i32 || ev.a == 70i32) {
                     app.searching = !app.searching
                     query = ""
                     app.query = query.clone()
                     app.matches.clear()
                     app.cur = 0u64
                     dirty = true
+                } else if app.searching && cmd_only && (ev.a == 118i32 || ev.a == 86i32) {
+                    if sh.clipboard_read() is .Some(text) {
+                        query.push(text[0..first_line_len(text)])
+                        let found: Vec<vt.SearchMatch> = find_matches(app.term, query)
+                        app.matches = found
+                        app.cur = 0u64
+                        app.query = query.clone()
+                        if app.matches.len() > 0u64 {
+                            reveal(mut app, app.matches[0])
+                        }
+                        dirty = true
+                    }
+                } else if app.searching && cmd_only && (ev.a == 103i32 || ev.a == 71i32) {
+                    if app.matches.len() > 0u64 {
+                        let n: u64 = app.matches.len()
+                        app.cur = if mods.shift { (app.cur + n - 1u64) % n } else { (app.cur + 1u64) % n }
+                        reveal(mut app, app.matches[app.cur])
+                        dirty = true
+                    }
                 } else if app.searching {
                     if ev.a == ui.engine.HOST_KEY_ESCAPE {
                         app.searching = false
@@ -1024,7 +1087,8 @@ priv fn run() -> u8 needs { ui.WindowHost, pty.PtySys, std.os.Libc, std.sys.Env,
                             if query.len() == 0u64 {
                                 app.matches.clear()
                             } else {
-                                app.matches = app.term.find_all(query)
+                                let found: Vec<vt.SearchMatch> = find_matches(app.term, query)
+                                app.matches = found
                             }
                             app.cur = 0u64
                             if app.matches.len() > 0u64 {
@@ -1034,17 +1098,38 @@ priv fn run() -> u8 needs { ui.WindowHost, pty.PtySys, std.os.Libc, std.sys.Env,
                             dirty = true
                         }
                     }
-                } else if mods.super_key && !mods.ctrl && !mods.alt && (ev.a == 99i32 || ev.a == 67i32) {
+                } else if cmd_only && (ev.a == 97i32 || ev.a == 65i32) {
+                    let nrows: u64 = app.term.rows()
+                    let ncols: u64 = app.term.cols()
+                    if nrows > 0u64 && ncols > 0u64 {
+                        let last: u64 = app.term.scrollback_len() + nrows - 1u64
+                        app.term.set_selection(vt.Selection {
+                            anchor: vt.AbsPoint.new(0u64, 0u64),
+                            focus: vt.AbsPoint.new(last, ncols - 1u64),
+                            kind: .Char,
+                        })
+                        dirty = true
+                    }
+                } else if cmd_only && (ev.a == 107i32 || ev.a == 75i32) {
+                    // Cmd+K clears: the shell redraws its prompt on Ctrl+L.
+                    tx.push_byte(12u8)
+                    app.term.scroll(vt.ScrollTarget.Bottom)
+                    dirty = true
+                } else if cmd_only && (ev.a == 99i32 || ev.a == 67i32) {
                     let text: str = app.term.selected_text()
                     if text.len() > 0u64 {
                         let _ = sh.clipboard_write(text)
                     }
-                } else if mods.super_key && !mods.ctrl && !mods.alt && (ev.a == 118i32 || ev.a == 86i32) {
+                } else if cmd_only && (ev.a == 118i32 || ev.a == 86i32) {
                     if sh.clipboard_read() is .Some(text) {
                         let out: std.bytes.Bytes = app.term.encode_paste(text)
                         tx.push_bytes(out.view_of())
                     }
                 } else if chord || is_named_key(ev.a) {
+                    if app.term.viewport_offset() > 0u64 {
+                        app.term.scroll(vt.ScrollTarget.Bottom)
+                        dirty = true
+                    }
                     if key_of(ev.a, mods) is .Some(key) {
                         let out: std.bytes.Bytes = app.term.encode_key(vt.KeyEvent {
                             key,
@@ -1062,7 +1147,8 @@ priv fn run() -> u8 needs { ui.WindowHost, pty.PtySys, std.os.Libc, std.sys.Env,
                         && (ev.b < 0xD800i32 || ev.b > 0xDFFFi32) {
                         std.text.push_scalar(mut query, ev.b.to_u32())
                         app.query = query.clone()
-                        app.matches = app.term.find_all(query)
+                        let found: Vec<vt.SearchMatch> = find_matches(app.term, query)
+                                app.matches = found
                         app.cur = 0u64
                         if app.matches.len() > 0u64 {
                             let m: vt.SearchMatch = app.matches[0u64]
@@ -1152,6 +1238,11 @@ priv fn run() -> u8 needs { ui.WindowHost, pty.PtySys, std.os.Libc, std.sys.Env,
                             col,
                             row,
                         })
+                        tx.push_bytes(out.view_of())
+                    }
+                } else if ev.kind == ui.engine.EV_DOWN && is_middle_button(ev.mods) {
+                    if sh.clipboard_read() is .Some(text) {
+                        let out: std.bytes.Bytes = app.term.encode_paste(text)
                         tx.push_bytes(out.view_of())
                     }
                 } else if ev.kind == ui.engine.EV_DOWN {

@@ -29,12 +29,18 @@ blood build bloody.main -o bloody --release --opt 3 --lto thin
 
 | Input | Action |
 |---|---|
-| typing, arrows, function keys, Ctrl/Alt chords | sent to the shell |
+| typing, arrows, function keys, Ctrl/Alt chords | sent to the shell; typing scrolls back to the bottom |
 | mouse wheel | scroll the scrollback |
 | left drag | select text |
 | window focus | the cursor turns hollow and stops blinking |
 | Cmd+C | copy the selection |
 | Cmd+V | paste |
+| Cmd+Q / Cmd+W | quit / close the window |
+| Cmd+A | select the whole buffer |
+| Cmd+K | clear the screen |
+| Cmd+F | find in the scrollback: Enter or Cmd+G next match, Shift+Cmd+G previous, Esc closes |
+| Cmd+V in the find field | paste into the query |
+| middle click | paste |
 | Cmd+F | find in the scrollback; Enter jumps to the next match, Esc closes |
 | resize the window | the shell is resized with it |
 
