@@ -70,7 +70,10 @@ priv fn conf_apply(conf: Conf, key: str, val: str) -> Conf {
         if v >= 6.0 && v <= 48.0 { c.font_pt = v }
     } else if key == "padding-x" {
         let v: f32 = std.num.parse_f32(val) ?? c.pad_x
-        if v >= 0.0 && v <= 64.0 { c.pad_x = v }
+        if v >= 0.0 && v <= 64.0 {
+            c.pad_x = v
+            c.pad_y = v
+        }
     } else if key == "padding-y" {
         let v: f32 = std.num.parse_f32(val) ?? c.pad_y
         if v >= 0.0 && v <= 64.0 { c.pad_y = v }
@@ -142,9 +145,9 @@ priv fn rgb(r: u8, g: u8, b: u8) -> vt.Rgb {
 priv fn palette_blood() -> vt.Palette {
     vt.Palette {
         base_ansi: [
-            rgb(0x5Au8, 0x4Au8, 0x4Eu8), rgb(0xC0u8, 0x65u8, 0x4Fu8), rgb(0x7Du8, 0xA3u8, 0x6Bu8), rgb(0xD7u8, 0xA2u8, 0x45u8),
+            rgb(0x6Bu8, 0x5Fu8, 0x61u8), rgb(0xA8u8, 0x44u8, 0x3Bu8), rgb(0x7Du8, 0xA3u8, 0x6Bu8), rgb(0xD7u8, 0xA2u8, 0x45u8),
             rgb(0x6Du8, 0x8Fu8, 0xB5u8), rgb(0xB0u8, 0x67u8, 0x8Fu8), rgb(0x62u8, 0xA3u8, 0x9Cu8), rgb(0xC9u8, 0xBFu8, 0xB9u8),
-            rgb(0x7Eu8, 0x75u8, 0x74u8), rgb(0xE8u8, 0x88u8, 0x7Au8), rgb(0x9Cu8, 0xC4u8, 0x89u8), rgb(0xEBu8, 0xC0u8, 0x6Bu8),
+            rgb(0x8Cu8, 0x83u8, 0x82u8), rgb(0xC4u8, 0x6Au8, 0x60u8), rgb(0x9Cu8, 0xC4u8, 0x89u8), rgb(0xEBu8, 0xC0u8, 0x6Bu8),
             rgb(0x8Fu8, 0xADu8, 0xCFu8), rgb(0xD1u8, 0x89u8, 0xB2u8), rgb(0x84u8, 0xC2u8, 0xBBu8), rgb(0xF6u8, 0xEFu8, 0xEAu8),
         ],
         base_fg: rgb(0xE9u8, 0xE1u8, 0xDCu8),
@@ -161,10 +164,10 @@ priv fn palette_blood() -> vt.Palette {
 priv fn palette_bone() -> vt.Palette {
     vt.Palette {
         base_ansi: [
-            rgb(0x2Eu8, 0x22u8, 0x25u8), rgb(0x96u8, 0x4Bu8, 0x36u8), rgb(0x3Fu8, 0x6Bu8, 0x2Eu8), rgb(0x7Eu8, 0x5Au8, 0x0Cu8),
-            rgb(0x2Cu8, 0x5Au8, 0x8Cu8), rgb(0x7Au8, 0x2Fu8, 0x5Cu8), rgb(0x26u8, 0x68u8, 0x5Fu8), rgb(0x7Eu8, 0x75u8, 0x74u8),
-            rgb(0x5Eu8, 0x53u8, 0x55u8), rgb(0x7Au8, 0x2Au8, 0x14u8), rgb(0x27u8, 0x50u8, 0x1Au8), rgb(0x5Cu8, 0x3Au8, 0x00u8),
-            rgb(0x16u8, 0x35u8, 0x5Eu8), rgb(0x4Au8, 0x18u8, 0x38u8), rgb(0x14u8, 0x42u8, 0x3Cu8), rgb(0x92u8, 0x8Cu8, 0x89u8),
+            rgb(0x24u8, 0x1Au8, 0x1Cu8), rgb(0x8Eu8, 0x3Au8, 0x30u8), rgb(0x3Fu8, 0x6Bu8, 0x2Eu8), rgb(0x7Eu8, 0x5Au8, 0x0Cu8),
+            rgb(0x2Cu8, 0x5Au8, 0x8Cu8), rgb(0x7Au8, 0x2Fu8, 0x5Cu8), rgb(0x26u8, 0x68u8, 0x5Fu8), rgb(0x6Eu8, 0x66u8, 0x64u8),
+            rgb(0x4Au8, 0x42u8, 0x44u8), rgb(0xA8u8, 0x49u8, 0x3Cu8), rgb(0x27u8, 0x50u8, 0x1Au8), rgb(0x5Cu8, 0x3Au8, 0x00u8),
+            rgb(0x16u8, 0x35u8, 0x5Eu8), rgb(0x4Au8, 0x18u8, 0x38u8), rgb(0x14u8, 0x42u8, 0x3Cu8), rgb(0x8Au8, 0x82u8, 0x80u8),
         ],
         base_fg: rgb(0x24u8, 0x1Au8, 0x1Cu8),
         base_bg: rgb(0xEFu8, 0xE7u8, 0xE0u8),
@@ -476,10 +479,34 @@ priv fn draw(app: App, mut v: ui.View<u8>) {
                 if !(ul is vt.Underline.None) {
                     let ucol: vt.Color = run.style.underline_color()
                     let uink: ui.Color = if ucol is vt.Color.Default { ui_col(fg) } else { ui_col(rgb_of(term, ucol, fg)) }
+                    let uy: f32 = y + ch - 3.0
                     if ul is vt.Underline.Double {
-                        paint_span(mut v, x, y + ch - 5.0, w, 1.0, uink)
+                        paint_span(mut v, x, uy - 2.0, w, 1.0, uink)
+                        paint_span(mut v, x, uy, w, 1.0, uink)
+                    } else if ul is vt.Underline.Dotted {
+                        let dx: f32 = 0.0
+                        while dx < w {
+                            paint_span(mut v, x + dx, uy, 1.0, 1.0, uink)
+                            dx += 2.0
+                        }
+                    } else if ul is vt.Underline.Dashed {
+                        let dx: f32 = 0.0
+                        while dx < w {
+                            paint_span(mut v, x + dx, uy, 3.0, 1.0, uink)
+                            dx += 5.0
+                        }
+                    } else if ul is vt.Underline.Curly {
+                        // A zigzag at 1 pt steps reads as a wave at this size without a path.
+                        let dx: f32 = 0.0
+                        let up: bool = true
+                        while dx < w {
+                            paint_span(mut v, x + dx, if up { uy - 1.0 } else { uy }, 1.0, 1.0, uink)
+                            up = !up
+                            dx += 1.0
+                        }
+                    } else {
+                        paint_span(mut v, x, uy, w, 1.0, uink)
                     }
-                    paint_span(mut v, x, y + ch - 3.0, w, 1.0, uink)
                 }
                 if run.style.has_attr(vt.ATTR_STRIKE) {
                     paint_span(mut v, x, y + ch * 0.5, w, 1.0, ui_col(fg))
@@ -603,11 +630,12 @@ priv fn shot(png: str, mode: str) -> u8 needs { ui.WindowHost, std.sys.Stdio, st
     }
     app.term.feed_str("\x1b[1;32mbloody\x1b[0m \x1b[2m0.1\x1b[0m  \x1b[94mvt\x1b[0m + \x1b[3mpty\x1b[0m + \x1b[1;3mui\x1b[0m\r\n")
     app.term.feed_str("\x1b[1mbold\x1b[0m \x1b[3mitalic\x1b[0m \x1b[1;3mbold italic\x1b[0m plain \x1b[2mdim\x1b[0m \x1b[4munderline\x1b[0m \x1b[9mstrike\x1b[0m\r\n")
+    app.term.feed_str("\x1b[4:2mdouble\x1b[0m \x1b[4:3mcurly\x1b[0m \x1b[4:4mdotted\x1b[0m \x1b[4:5mdashed\x1b[0m\r\n")
     app.term.feed_str("\x1b[30mblack\x1b[0m \x1b[31mred\x1b[0m \x1b[32mgreen\x1b[0m \x1b[33myellow\x1b[0m \x1b[34mblue\x1b[0m \x1b[35mmagenta\x1b[0m \x1b[36mcyan\x1b[0m \x1b[37mwhite\x1b[0m\r\n")
     app.term.feed_str("\x1b[90mb.black\x1b[0m \x1b[91mb.red\x1b[0m \x1b[92mb.green\x1b[0m \x1b[93mb.yellow\x1b[0m \x1b[94mb.blue\x1b[0m \x1b[95mb.magenta\x1b[0m \x1b[96mb.cyan\x1b[0m \x1b[97mb.white\x1b[0m\r\n")
-    app.term.feed_str("\x1b[7m reverse \x1b[0m \x1b[41;97m red \x1b[0m \x1b[48;5;236m\x1b[38;2;239;231;224m 236 \x1b[0m\r\n")
+    app.term.feed_str("\x1b[7m reverse \x1b[0m \x1b[48;5;236m\x1b[38;2;239;231;224m 236 \x1b[0m\r\n")
     app.term.feed_str("wide: \x1b[36m日本語\x1b[0m テキスト and latin again\r\n")
-    app.term.feed_str("\x1b[38;2;154;107;79mtruecolour\x1b[0m \x1b[38;2;125;163;107m#7DA36B\x1b[0m\r\n")
+    app.term.feed_str("\x1b[38;2;154;107;79mtruecolour\x1b[0m\r\n")
     app.term.feed_str("\x1b[2m~/dev/bloody\x1b[0m \x1b[1m$\x1b[0m ")
     if mode == "scrolled" {
         let i: u64 = 0u64
@@ -652,6 +680,8 @@ priv fn run() -> u8 needs { ui.WindowHost, pty.PtySys, std.os.Libc, std.sys.Env,
     let (cell_w, cell_h) = metrics(sh, conf, WIN_W)
     let cols: u64 = grid_dim(WIN_W - conf.pad_x * 2.0, cell_w, 2u64)
     let rows: u64 = grid_dim(WIN_H - conf.pad_y * 2.0, cell_h, 1u64)
+    // Size the window so the grid lands exactly: no dead strip under the last row.
+    let _ = sh.set_logical_size((conf.pad_x * 2.0 + cols.to_f32() * cell_w + 0.5).to_u32(), (conf.pad_y * 2.0 + rows.to_f32() * cell_h + 0.5).to_u32())
 
     let shell: str = std.sys.Env.var("SHELL") ?? "/bin/zsh"
     let env_set: Vec<(str, str)> = Vec.new<(str, str)>()
