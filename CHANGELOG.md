@@ -6,7 +6,7 @@ All notable changes to bloody are documented here. The format follows
 
 ## [Unreleased]
 
-## [0.1.0] - 2026-01-01
+## [0.1.0] - 2027-01-02
 
 First public release.
 
@@ -27,12 +27,20 @@ First public release.
   working-directory inheritance when the shell reports it.
 - Quick-select hints on Cmd+Shift+H: URLs and git SHAs are labelled, pressing
   the letter copies the target.
-- macOS shortcuts: Cmd+Q, Cmd+A, Cmd+K; typing scrolls back to the bottom.
+- macOS shortcuts: Cmd+Q, Cmd+A, Cmd+K, Cmd+← / Cmd+→ / Cmd+⌫, Option+← / Option+→ /
+  Option+⌫, Cmd+↑ / Cmd+↓, PageUp / PageDown scrollback, Cmd+= / Cmd+- / Cmd+0 font zoom;
+  typing scrolls back to the bottom.
+- Double-click word selection and triple-click line selection.
+- App icon in the bundle (`bloody.icns`), packaged as a DMG and zip release.
+- `scripts/bench.py` benchmark harness comparing throughput, launch, memory and size against
+  Ghostty, Alacritty, kitty, WezTerm, Terminal.app and iTerm2.
+- Batched pty reads and paced output frames so a 24 MB flood finishes at ~90 MB/s instead of
+  crawling at ~1 MB/s; input frames bypass the pacing.
 - `~/.config/bloody/bloody.conf`, written with commented defaults on first
   launch.
 - `--shot` and `--bench` development modes.
-- CI (check, lint, test) and a macOS bundle workflow that builds and ad-hoc
-  signs `dist/bloody.app`.
+- CI (check, lint, test) and a manual macOS bundle workflow that packages
+  `dist/bloody.app` as zip and dmg.
 
 [Unreleased]: https://github.com/pstpn/bloody/compare/v0.1.0...HEAD
 [0.1.0]: https://github.com/pstpn/bloody/releases/tag/v0.1.0

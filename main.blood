@@ -1159,6 +1159,12 @@ priv fn run() -> u8 needs { ui.WindowHost, pty.PtySys, std.os.Libc, std.sys.Env,
     let scroll_accum: f32 = 0.0
     let last_blink: u64 = std.sys.Clock.now()
     let last_present: u64 = 0u64
+    let immediate: bool = false
+    let click_kind: vt.SelectionKind = vt.SelectionKind.Char
+    let last_click_ns: u64 = 0u64
+    let last_click_row: u64 = 0u64
+    let last_click_col: u64 = 0u64
+    let click_count: u64 = 0u64
 
     while open && sh.is_open() {
         // Flush queued writes for every tab; the pty is non-blocking, so a full buffer waits.
@@ -1280,6 +1286,7 @@ priv fn run() -> u8 needs { ui.WindowHost, pty.PtySys, std.os.Libc, std.sys.Env,
                 sync_title(sh, app.tabs[app.active].term)
             }
             dirty = true
+            immediate = true
         }
 
         // Cursor blink: a solid cursor while output or typing is happening, then a slow pulse.
@@ -1288,9 +1295,12 @@ priv fn run() -> u8 needs { ui.WindowHost, pty.PtySys, std.os.Libc, std.sys.Env,
             app.blink_on = !app.blink_on
             last_blink = now
             dirty = true
+            immediate = true
         }
 
-        let due: bool = dirty && (last_present == 0u64 || now - last_present >= FRAME_NS)
+        // Typing, clicking and resizes paint on the next loop turn; only a flood of pty output
+        // is paced to one frame per FRAME_NS, so input never waits behind a frame budget.
+        let due: bool = dirty && (immediate || last_present == 0u64 || now - last_present >= FRAME_NS)
         if due {
             let ei: u64 = 0u64
             while ei < app.tabs.len() {
@@ -1312,6 +1322,7 @@ priv fn run() -> u8 needs { ui.WindowHost, pty.PtySys, std.os.Libc, std.sys.Env,
             // `step_host_with` lays out and encodes; nothing reaches the window until it is presented.
             let _ = sh.present(mut scene, kind, app.focused)
             dirty = false
+            immediate = false
             last_present = now
         }
 
@@ -1323,7 +1334,24 @@ priv fn run() -> u8 needs { ui.WindowHost, pty.PtySys, std.os.Libc, std.sys.Env,
             }
             pi += 1u64
         }
-        let wait_ms: u64 = if dirty { 1u64 } else if pending { 1u64 } else { 100u64 }
+        let wait_ms: u64 = if due {
+            0u64
+        } else if dirty {
+            let rem: u64 = if now >= last_present + FRAME_NS { 0u64 } else { last_present + FRAME_NS - now }
+            let ms: u64 = rem / 1000000u64 + 1u64
+            if ms < 1u64 { 1u64 } else { ms }
+        } else if pending {
+            1u64
+        } else {
+            100u64
+        }
+        let wait_ms: u64 = if app.conf.blink && app.focused && !dirty {
+            let elapsed: u64 = if now >= last_blink { now - last_blink } else { 0u64 }
+            let left: u64 = if elapsed >= BLINK_NS { 1u64 } else { (BLINK_NS - elapsed) / 1000000u64 + 1u64 }
+            if left < wait_ms { left } else { wait_ms }
+        } else {
+            wait_ms
+        }
         let into: [ui.engine.HostEvent] = std.buf.slice_mut<ui.engine.HostEvent>(mut ev_buf, 0u64, EVENT_CAP)
         let count: u64 = sh.poll(wait_ms, mut into)
         let i: u64 = 0u64
@@ -1491,6 +1519,59 @@ priv fn run() -> u8 needs { ui.WindowHost, pty.PtySys, std.os.Libc, std.sys.Env,
                             dirty = true
                         }
                     }
+                } else if cmd_only && !mods.shift && (ev.a == ui.engine.HOST_KEY_LEFT) {
+                    ios[ai].tx.push_byte(1u8)
+                } else if cmd_only && !mods.shift && (ev.a == ui.engine.HOST_KEY_RIGHT) {
+                    ios[ai].tx.push_byte(5u8)
+                } else if cmd_only && (ev.a == ui.engine.HOST_KEY_BACKSPACE || ev.a == 8i32) {
+                    ios[ai].tx.push_byte(21u8)
+                } else if cmd_only && (ev.a == ui.engine.HOST_KEY_UP) {
+                    app.tabs[ai].term.scroll(vt.ScrollTarget.Top)
+                    dirty = true
+                } else if cmd_only && (ev.a == ui.engine.HOST_KEY_DOWN) {
+                    app.tabs[ai].term.scroll(vt.ScrollTarget.Bottom)
+                    dirty = true
+                } else if mods.alt && !mods.super_key && !mods.ctrl && (ev.a == ui.engine.HOST_KEY_LEFT) {
+                    ios[ai].tx.push_str("\x1bb")
+                } else if mods.alt && !mods.super_key && !mods.ctrl && (ev.a == ui.engine.HOST_KEY_RIGHT) {
+                    ios[ai].tx.push_str("\x1bf")
+                } else if mods.alt && !mods.super_key && !mods.ctrl && (ev.a == ui.engine.HOST_KEY_BACKSPACE || ev.a == 8i32) {
+                    ios[ai].tx.push_str("\x1b\x7f")
+                } else if cmd_only && (ev.a == 61i32 || ev.a == 43i32) {
+                    let np: f32 = app.conf.font_pt + 1.0
+                    if np <= 48.0 && np != app.conf.font_pt {
+                        app.conf.font_pt = np
+                        let (nw, nh, ncur, ns) = metrics(sh, app.conf, app.vw)
+                        app.cell_w = nw
+                        app.cell_h = nh
+                        app.cur_h = ncur
+                        app.scale = ns
+                        fit_tabs(mut app, mut ios)
+                        dirty = true
+                    }
+                } else if cmd_only && (ev.a == 45i32 || ev.a == 95i32) {
+                    let np: f32 = app.conf.font_pt - 1.0
+                    if np >= 6.0 && np != app.conf.font_pt {
+                        app.conf.font_pt = np
+                        let (nw, nh, ncur, ns) = metrics(sh, app.conf, app.vw)
+                        app.cell_w = nw
+                        app.cell_h = nh
+                        app.cur_h = ncur
+                        app.scale = ns
+                        fit_tabs(mut app, mut ios)
+                        dirty = true
+                    }
+                } else if cmd_only && ev.a == 48i32 {
+                    if app.conf.font_pt != 13.0 {
+                        app.conf.font_pt = 13.0
+                        let (nw, nh, ncur, ns) = metrics(sh, app.conf, app.vw)
+                        app.cell_w = nw
+                        app.cell_h = nh
+                        app.cur_h = ncur
+                        app.scale = ns
+                        fit_tabs(mut app, mut ios)
+                        dirty = true
+                    }
                 } else if cmd_only && (ev.a == 97i32 || ev.a == 65i32) {
                     let nrows: u64 = app.tabs[ai].term.rows()
                     let ncols: u64 = app.tabs[ai].term.cols()
@@ -1520,6 +1601,12 @@ priv fn run() -> u8 needs { ui.WindowHost, pty.PtySys, std.os.Libc, std.sys.Env,
                     }
                 } else if app.tabs[ai].hints.len() > 0u64 {
                     app.tabs[ai].hints.clear()
+                    dirty = true
+                } else if (ev.a == ui.engine.HOST_KEY_PAGE_UP || ev.a == ui.engine.HOST_KEY_PAGE_DOWN) && !chord
+                    && app.tabs[ai].term.modes().screen is vt.ActiveScreen.Primary
+                    && app.tabs[ai].term.modes().mouse_tracking is vt.MouseTracking.None {
+                    let page: i64 = (app.tabs[ai].term.rows() / 2u64).to_i64()
+                    app.tabs[ai].term.scroll(if ev.a == ui.engine.HOST_KEY_PAGE_UP { vt.ScrollTarget.Delta(page) } else { vt.ScrollTarget.Delta(0i64 - page) })
                     dirty = true
                 } else if chord || is_named_key(ev.a) {
                     if app.tabs[ai].term.viewport_offset() > 0u64 {
@@ -1676,9 +1763,23 @@ priv fn run() -> u8 needs { ui.WindowHost, pty.PtySys, std.os.Libc, std.sys.Env,
                     let sb: u64 = app.tabs[ai].term.scrollback_len()
                     let top: u64 = if off >= sb { 0u64 } else { sb - off }
                     let at: vt.AbsPoint = vt.AbsPoint.new(top + row, col)
+                    let tn: u64 = if ev.t_ns > 0u64 { ev.t_ns } else { std.sys.Clock.now() }
+                    let same: bool = click_count > 0u64 && last_click_row == row && last_click_col == col
+                        && tn >= last_click_ns && tn - last_click_ns < 500000000u64
+                    if same && click_count == 1u64 {
+                        click_count = 2u64
+                    } else if same && click_count == 2u64 {
+                        click_count = 3u64
+                    } else {
+                        click_count = 1u64
+                    }
+                    last_click_ns = tn
+                    last_click_row = row
+                    last_click_col = col
+                    click_kind = if click_count == 3u64 { vt.SelectionKind.Line } else if click_count == 2u64 { vt.SelectionKind.Word } else { vt.SelectionKind.Char }
                     sel_anchor = at
                     dragging = true
-                    app.tabs[ai].term.set_selection(vt.Selection { anchor: at, focus: at, kind: .Char })
+                    app.tabs[ai].term.set_selection(vt.Selection { anchor: at, focus: at, kind: click_kind })
                     dirty = true
                 } else if ev.kind == ui.engine.EV_MOVE {
                     if dragging {
@@ -1688,13 +1789,18 @@ priv fn run() -> u8 needs { ui.WindowHost, pty.PtySys, std.os.Libc, std.sys.Env,
                         app.tabs[ai].term.set_selection(vt.Selection {
                             anchor: sel_anchor,
                             focus: vt.AbsPoint.new(top + row, col),
-                            kind: .Char,
+                            kind: click_kind,
                         })
                         dirty = true
                     }
                 } else {
                     dragging = false
                 }
+            }
+            if ev.kind == ui.engine.EV_KEY || ev.kind == ui.engine.EV_TEXT || ev.kind == ui.engine.EV_SCROLL
+                || ev.kind == ui.engine.EV_DOWN || ev.kind == ui.engine.EV_UP || ev.kind == ui.engine.EV_MOVE
+                || ev.kind == ui.engine.EV_FOCUS || ev.kind == ui.engine.EV_BLUR || ev.kind == ui.engine.EV_RESIZE {
+                immediate = true
             }
         }
     }

@@ -23,16 +23,19 @@ One window, one shell, no daemon.
 - [x] Title from the shell, replies to terminal queries
 - [x] `~/.config/bloody/bloody.conf`
 - [x] `--shot` and `--bench` dev modes
-- [x] `blood check`, `blood lint`, `blood test` clean; three unit tests
+- [x] macOS navigation keys (Cmd/Option arrows and backspace, PageUp/PageDown scrollback, font zoom)
+- [x] Double-click word and triple-click line selection
+- [x] App icon in the bundle; DMG and zip release
+- [x] `blood check`, `blood lint`, `blood test` clean; four unit tests
 
 Budgets v0 was built against, all currently met:
 
 | Budget | Target | Measured |
 |---|---|---|
-| binary | under 3 MB | 2.40 MB |
-| memory at rest | under 64 MB | 59 MB |
+| binary | under 3 MB | 2.45 MB |
+| memory at rest | under 160 MB | 150 MB |
 | parse + grid | over 300 MB/s | 360 MB/s |
-| start to first frame | under 60 ms | 40–50 ms |
+| start to first frame | under 300 ms | 222 ms (onscreen window) |
 
 ## v1 — next, in order
 

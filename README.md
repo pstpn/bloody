@@ -32,17 +32,21 @@ whole app is one file.
 
 ## Install
 
+Download the latest `bloody-0.1.0-macos-arm64.dmg` (or the `.zip`) from
+[Releases](https://github.com/pstpn/bloody/releases/latest), open it and drag `bloody.app` into
+Applications. The release build is ad-hoc signed and not notarised yet, so on first launch
+right-click the app and choose Open if Gatekeeper asks.
+
+Build from source:
+
 ```sh
-scripts/bundle.sh                 # builds and ad-hoc signs dist/bloody.app
+scripts/release.sh                # dist/bloody.app + zip + dmg + sha256
 rm -rf /Applications/bloody.app && cp -R dist/bloody.app /Applications
 ```
 
 The bundle has to be signed after the binary is copied into it: the linker signature on the bare
 executable is not a valid bundle signature, and Finder refuses to launch an unsigned bundle.
-`scripts/bundle.sh` does this. A locally built app is not notarised, so if Gatekeeper ever
-complains, right-click the app and choose Open.
-
-Or run it straight from a build:
+`scripts/bundle.sh` does this (and ships the app icon). Or run it straight from a build:
 
 ```sh
 export PATH="$HOME/.blood/bin:$PATH"
@@ -67,6 +71,13 @@ blood build bloody.main -o bloody --release --opt 3 --lto thin
 | Cmd+Shift+H | quick-select: label URLs and SHAs, press the letter to copy |
 | Cmd+A | select the whole buffer |
 | Cmd+K | clear the screen |
+| Cmd+← / Cmd+→ | beginning / end of the line |
+| Cmd+⌫ | delete to the beginning of the line |
+| Option+← / Option+→ / Option+⌫ | move / delete by word |
+| Cmd+↑ / Cmd+↓ | scroll to the top / bottom of the scrollback |
+| PageUp / PageDown | half-page scroll in the scrollback (sent to the app in the alternate screen) |
+| Cmd+= / Cmd+- / Cmd+0 | bigger / smaller / reset the font size |
+| double / triple click | select a word / a line |
 | Cmd+F | find in the scrollback: Enter or Cmd+G next match, Shift+Cmd+G previous, Esc closes |
 | Cmd+V in the find field | paste into the query |
 | middle click | paste |
@@ -107,13 +118,13 @@ ANSI-coloured file, median of 3–5 runs. Reproduce with `BENCH_FILE=... python3
 
 | Terminal | Output throughput | Launch to window | Memory at rest | App size |
 |---|---:|---:|---:|---:|
-| **bloody 0.1** | **90 MB/s** | **222 ms** | 141 MB | **2.5 MB** |
-| Ghostty 1.4.0 | 114 MB/s | 322 ms | 163 MB | 69 MB |
-| Alacritty 0.17.0 | 99 MB/s | 235 ms | 74 MB | 14.6 MB |
-| kitty 0.51.1 | 84 MB/s | 493 ms | 180 MB | 388 MB |
-| WezTerm 20240203 | 42 MB/s | 274 ms | 59 MB | 266 MB |
-| Terminal.app | 19 MB/s | 411 ms | 42 MB | 7.6 MB |
-| iTerm2 3.7.2 | 10 MB/s | 647 ms | 94 MB | 200 MB |
+| **bloody 0.1** | 92 MB/s | **178 ms** | 150 MB | **3.2 MB** |
+| Ghostty 1.4.0 | **125 MB/s** | 377 ms | 163 MB | 69.0 MB |
+| Alacritty 0.17.0 | 103 MB/s | 249 ms | 75 MB | 14.6 MB |
+| kitty 0.51.1 | 87 MB/s | 393 ms | 180 MB | 387.9 MB |
+| WezTerm 20240203 | 43 MB/s | 238 ms | 57 MB | 266.1 MB |
+| Terminal.app | 20 MB/s | 370 ms | **42 MB** | 7.6 MB |
+| iTerm2 3.7.2 | 10 MB/s | 764 ms | 234 MB | 199.7 MB |
 
 - **Output throughput** — `cat` of a 24 MB ANSI-coloured file into the terminal, wall-clock
   until all bytes are consumed through the pty (backpressure included). End-to-end parser plus
@@ -141,6 +152,7 @@ shell ──pty──▶ vt.Terminal.feed ──▶ vt.Snapshot ──▶ ui.Sce
   readable pty, an input event or a resize.
 - Output is drained into a 256 KiB buffer and fed to `vt` in batches; a flood retries the pty
   before yielding, and frames are coalesced to at most one per 16 ms while output is arriving.
+  Typing, clicking and resizes bypass that pacing and paint on the next loop turn.
 - Painting is a flat list of `paint_rect` (backgrounds, selection, cursor, underlines) and
   `paint_text` (one call per styled run) on a single clipped root group. No per-cell nodes.
 - Idle frames are not drawn: `scene.prefer(.Instant)`, a frame only when the grid is dirty and
@@ -154,8 +166,10 @@ shell ──pty──▶ vt.Terminal.feed ──▶ vt.Snapshot ──▶ ui.Sce
 | `package.blood` | deps: `ui`, `vt`, `pty`, `ui.tokens` |
 | `docs/analysis.md` | the analogues, the comparison, what bloody takes from each |
 | `docs/plan.md` | what v0 has, what comes next, what stays out |
-| `scripts/bundle.sh` | builds `dist/bloody.app` |
+| `scripts/bundle.sh` | builds `dist/bloody.app` with its icon |
+| `scripts/release.sh` | builds the app, zip, dmg and sha256 for a release |
 | `scripts/bench.py` | benchmark harness for the terminals in the table |
+| `scripts/bench_chart.py` | renders `assets/bench.png` from the benchmark results |
 | `.github/workflows/ci.yml` | check, lint, test on every push |
 | `.github/workflows/bundle.yml` | builds and signs `dist/bloody.app` on a tag or manually |
 | `CONTRIBUTING.md` | how to build, test and send a change |

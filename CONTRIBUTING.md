@@ -34,8 +34,15 @@ To build the signed app bundle:
 scripts/bundle.sh
 ```
 
+To build the release archives (app, zip, dmg, sha256):
+
+```sh
+scripts/release.sh
+```
+
 CI runs `blood check`, `blood lint` and `blood test` on Linux. The macOS bundle
-workflow is manual or tag-driven.
+workflow is manual (`workflow_dispatch`); releases are cut locally with
+`scripts/release.sh` and uploaded with `gh release create`.
 
 ## Design rules
 
