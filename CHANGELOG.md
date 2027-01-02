@@ -6,6 +6,13 @@ All notable changes to bloody are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.2.1] - 2027-01-02
+
+### Fixed
+
+- Shells spawned from a GUI launch now get a UTF-8 locale (`LANG`/`LC_CTYPE` default when unset),
+  so Cyrillic and other non-ASCII input, zsh line editing and prompt redraws no longer break.
+
 ## [0.2.0] - 2027-01-02
 
 ### Added
@@ -18,11 +25,6 @@ All notable changes to bloody are documented here. The format follows
   `keys.close-tab`, `keys.hints`, `keys.scroll-up`, `keys.scroll-down`.
 - `--latency [rounds]` dev mode measuring key-to-frame latency (median ~3.7 ms on the build
   machine); `--shot link` and `--shot preedit` visual modes.
-
-### Fixed
-
-- Shells spawned from a GUI launch now get a UTF-8 locale (`LANG`/`LC_CTYPE` default when unset),
-  so Cyrillic and other non-ASCII input, zsh line editing and prompt redraws no longer break.
 
 ### Changed
 
@@ -65,6 +67,7 @@ First public release.
 - CI (check, lint, test) and a manual macOS bundle workflow that packages
   `dist/bloody.app` as zip and dmg.
 
-[Unreleased]: https://github.com/pstpn/bloody/compare/v0.2.0...HEAD
+[Unreleased]: https://github.com/pstpn/bloody/compare/v0.2.1...HEAD
+[0.2.1]: https://github.com/pstpn/bloody/releases/tag/v0.2.1
 [0.2.0]: https://github.com/pstpn/bloody/releases/tag/v0.2.0
 [0.1.0]: https://github.com/pstpn/bloody/releases/tag/v0.1.0

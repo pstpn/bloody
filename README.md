@@ -32,7 +32,7 @@ whole app is one file.
 
 ## Install
 
-Download the latest `bloody-0.2.0-macos-arm64.dmg` (or the `.zip`) from
+Download the latest `bloody-0.2.1-macos-arm64.dmg` (or the `.zip`) from
 [Releases](https://github.com/pstpn/bloody/releases/latest), open it and drag `bloody.app` into
 Applications. The release build is ad-hoc signed and not notarised yet, so on first launch
 right-click the app and choose Open if Gatekeeper asks.
