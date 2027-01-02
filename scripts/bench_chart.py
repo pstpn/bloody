@@ -39,10 +39,10 @@ def panel(x, y, w, h, title, key, unit, fmt, get):
     d.text((x + 24, y + 20), title, font=f_head, fill=FG)
     vals = [(k, get(res[k])) for k in rows]
     vmax = max(v for _, v in vals) if vals else 1
-    left, right = x + 130, x + w - 86
+    left, right = x + 176, x + w - 96
     top = y + 68
     step = (h - 100) / max(1, len(vals))
-    bh = min(26, step * 0.55)
+    bh = min(24, step * 0.55)
     for i, (k, v) in enumerate(vals):
         cy = top + i * step + step * 0.5
         d.text((x + 24, cy - 9), labels[k], font=f_lab, fill=FG if k == 'bloody' else MUTED)
