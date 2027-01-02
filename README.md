@@ -81,6 +81,7 @@ blood build bloody.main -o bloody --release --opt 3 --lto thin
 | Cmd+F | find in the scrollback: Enter or Cmd+G next match, Shift+Cmd+G previous, Esc closes |
 | Cmd+V in the find field | paste into the query |
 | middle click | paste |
+| Cmd+click on a link | open an http(s) or mailto link under the pointer |
 | resize the window | the shell is resized with it |
 
 The shell is `$SHELL`, or `/bin/zsh`. `TERM=xterm-256color`, `COLORTERM=truecolor`.
@@ -100,13 +101,29 @@ cursor = block         # block | bar | underline
 blink = true
 scrollback = 10000     # lines
 theme = blood          # blood (dark) | bone (light)
+
+# Keybindings: modifiers are cmd/super/meta, shift, alt/opt/option, ctrl/control;
+# keys are a single character or enter, escape, tab, space, backspace, delete,
+# up, down, left, right, home, end, pageup, pagedown.
+# keys.copy = cmd+c
+# keys.paste = cmd+v
+# keys.find = cmd+f
+# keys.new-tab = cmd+t
+# keys.close-tab = cmd+w
+# keys.hints = cmd+shift+h
+# keys.scroll-up = pageup
+# keys.scroll-down = pagedown
 ```
+
+IME composition is supported: the preedit string is drawn at the cursor with the active clause
+underlined and committed text is sent to the shell.
 
 Dev modes:
 
 ```sh
-bloody --shot out.png [scrolled|unfocused|blinkoff|search|tabs|hints]   # render a fixed screen offscreen, write a PNG
+bloody --shot out.png [scrolled|unfocused|blinkoff|search|tabs|hints|link|preedit]   # render a fixed screen offscreen, write a PNG
 bloody --bench file [rounds]   # parser + grid throughput on a file of terminal output
+bloody --latency [rounds]      # key-to-frame latency in a headless window with a real pty
 ```
 
 ## Benchmarks

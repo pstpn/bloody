@@ -6,6 +6,22 @@ All notable changes to bloody are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- Cmd+click hyperlinks for `http://`, `https://` and `mailto:` URIs, with hover underline and
+  pointer cursor.
+- IME preedit: composing text is drawn at the cursor with the active clause underlined; commits
+  are sent to the shell (or to the find field / hint picker when active).
+- Configurable keybindings: `keys.copy`, `keys.paste`, `keys.find`, `keys.new-tab`,
+  `keys.close-tab`, `keys.hints`, `keys.scroll-up`, `keys.scroll-down`.
+- `--latency [rounds]` dev mode measuring key-to-frame latency (median ~3.7 ms on the build
+  machine); `--shot link` and `--shot preedit` visual modes.
+
+### Changed
+
+- Draw hoists search-match and hint cursors outside the row loop (O(rows + matches) instead of
+  O(rows × matches)) and skips taking a terminal snapshot on blink-only frames.
+
 ## [0.1.0] - 2027-01-02
 
 First public release.
