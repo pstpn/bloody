@@ -6,6 +6,8 @@ All notable changes to bloody are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.2.0] - 2027-01-02
+
 ### Added
 
 - Cmd+click hyperlinks for `http://`, `https://` and `mailto:` URIs, with hover underline and
@@ -58,5 +60,6 @@ First public release.
 - CI (check, lint, test) and a manual macOS bundle workflow that packages
   `dist/bloody.app` as zip and dmg.
 
-[Unreleased]: https://github.com/pstpn/bloody/compare/v0.1.0...HEAD
+[Unreleased]: https://github.com/pstpn/bloody/compare/v0.2.0...HEAD
+[0.2.0]: https://github.com/pstpn/bloody/releases/tag/v0.2.0
 [0.1.0]: https://github.com/pstpn/bloody/releases/tag/v0.1.0

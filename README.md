@@ -32,7 +32,7 @@ whole app is one file.
 
 ## Install
 
-Download the latest `bloody-0.1.0-macos-arm64.dmg` (or the `.zip`) from
+Download the latest `bloody-0.2.0-macos-arm64.dmg` (or the `.zip`) from
 [Releases](https://github.com/pstpn/bloody/releases/latest), open it and drag `bloody.app` into
 Applications. The release build is ad-hoc signed and not notarised yet, so on first launch
 right-click the app and choose Open if Gatekeeper asks.
@@ -135,7 +135,7 @@ ANSI-coloured file, median of 3–5 runs. Reproduce with `BENCH_FILE=... python3
 
 | Terminal | Output throughput | Launch to window | Memory at rest | App size |
 |---|---:|---:|---:|---:|
-| **bloody 0.1** | 92 MB/s | **178 ms** | 150 MB | **3.2 MB** |
+| **bloody 0.2** | 85 MB/s | **232 ms** | 56 MB | **3.5 MB** |
 | Ghostty 1.4.0 | **125 MB/s** | 377 ms | 163 MB | 69.0 MB |
 | Alacritty 0.17.0 | 103 MB/s | 249 ms | 75 MB | 14.6 MB |
 | kitty 0.51.1 | 87 MB/s | 393 ms | 180 MB | 387.9 MB |

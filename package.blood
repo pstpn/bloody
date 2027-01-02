@@ -1,6 +1,6 @@
 Package {
     name: "bloody"
-    version: "0.1.0"
+    version: "0.2.0"
     entry: "bloody.main"
     ffi: Ffi {},
     deps: [Dep { name: "ui", source: .Blood, allow_ffi: true, allow_callbacks: ["blood_ui_live_relayout_cb"] }, Dep { name: "vt", source: .Blood }, Dep { name: "pty", source: .Blood, allow_ffi: true }, Dep { name: "ui.tokens", source: .Blood }]
