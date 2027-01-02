@@ -136,8 +136,7 @@ ANSI-coloured file, median of 3–5 runs. Reproduce with `BENCH_FILE=... python3
 - **App size** — total size of the `.app` bundle.
 
 Runs were taken while the machine was busy (load average 4–10), so absolute numbers move with
-load; the ratios hold. See [docs/analysis.md](docs/analysis.md) for methodology and published
-third-party numbers.
+load; the ratios hold.
 
 ## How it works
 
@@ -164,8 +163,6 @@ shell ──pty──▶ vt.Terminal.feed ──▶ vt.Snapshot ──▶ ui.Sce
 |---|---|
 | `main.blood` | the whole app: window, pty, input, renderer, `--shot`, `--bench` |
 | `package.blood` | deps: `ui`, `vt`, `pty`, `ui.tokens` |
-| `docs/analysis.md` | the analogues, the comparison, what bloody takes from each |
-| `docs/plan.md` | what v0 has, what comes next, what stays out |
 | `scripts/bundle.sh` | builds `dist/bloody.app` with its icon |
 | `scripts/release.sh` | builds the app, zip, dmg and sha256 for a release |
 | `scripts/bench.py` | benchmark harness for the terminals in the table |

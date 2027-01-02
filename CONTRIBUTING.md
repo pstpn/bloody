@@ -52,8 +52,7 @@ bloody is deliberately small. Before sending a change, check that it fits:
   `vt`, `pty`, `ui` and `ui.tokens` only. New dependencies need a strong reason.
 - **One thread, no timers.** The UI loop blocks in `ui.Window.poll` and wakes
   on the pty, input or resize. Keep it that way.
-- **No network stack, no plugins, no image protocols.** See "Out of scope" in
-  [docs/plan.md](docs/plan.md).
+- **No network stack, no plugins, no image protocols.** Keep the scope small.
 - **Measure, don't guess.** If a change affects throughput, size or memory,
   include the before/after numbers from `--bench` or `footprint`.
 - **Keyboard input must stay usable on macOS.** Standard Cmd shortcuts should
@@ -62,7 +61,7 @@ bloody is deliberately small. Before sending a change, check that it fits:
 ## Making a change
 
 1. Fork the repository and create a branch.
-2. Keep the change focused; update `README.md` or `docs/` when behaviour changes.
+2. Keep the change focused; update `README.md` or `CHANGELOG.md` when behaviour changes.
 3. Run `blood check`, `blood lint` and `blood test`; all three must pass.
 4. For visual changes, render a still with
    `./bloody --shot out.png [blood|bone|scrolled|unfocused|search|tabs|hints]`
