@@ -910,10 +910,17 @@ priv fn new_tab(rows: u64, cols: u64, conf: Conf) -> Tab {
 }
 
 /// Spawns one shell on a fresh pty and registers its descriptor with the window host.
-priv fn open_io(mut sh: ui.Window, shell: str, rows: u64, cols: u64, cwd: str) -> Option<Io> needs { pty.PtySys, std.os.Libc, ui.WindowHost, std.sys.Stdio } {
+priv fn open_io(mut sh: ui.Window, shell: str, rows: u64, cols: u64, cwd: str) -> Option<Io> needs { pty.PtySys, std.os.Libc, ui.WindowHost, std.sys.Stdio, std.sys.Env } {
     let env_set: Vec<(str, str)> = Vec.new<(str, str)>()
     env_set.push(("TERM", "xterm-256color"))
     env_set.push(("COLORTERM", "truecolor"))
+    // GUI launches inherit no locale; zsh then runs in C and mangles non-ASCII input.
+    if (std.sys.Env.var("LANG") ?? "").len() == 0u64 {
+        env_set.push(("LANG", "en_US.UTF-8"))
+    }
+    if (std.sys.Env.var("LC_CTYPE") ?? "").len() == 0u64 {
+        env_set.push(("LC_CTYPE", "UTF-8"))
+    }
     let no_args: Vec<str> = Vec.new<str>()
     let p: pty.Pty = try {
         pty.Pty.spawn(shell, no_args, pty.SpawnOptions {
@@ -2442,4 +2449,16 @@ test "collect_hints finds urls and shas" {
     assert hs.len() == 2u64
     assert std.bytes.eq(hs[0].text, "https://example.com/x")
     assert std.bytes.eq(hs[1].text, "9f3a2c1d")
+}
+
+test "cyrillic key encodes utf8" {
+    let t: vt.Terminal = vt.Terminal.new(24u64, 80u64)
+    let out: std.bytes.Bytes = t.encode_key(vt.KeyEvent {
+        key: vt.Key.Char(0x43Cu32),
+        mods: vt.KeyMods.none(),
+        text: std.text.from_scalar(0x43Cu32),
+    }, vt.OptionAsAlt.None)
+    assert out.len() == 2u64
+    assert out.byte(0u64) == 0xD0u8
+    assert out.byte(1u64) == 0xBCu8
 }

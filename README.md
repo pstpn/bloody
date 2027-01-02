@@ -84,7 +84,8 @@ blood build bloody.main -o bloody --release --opt 3 --lto thin
 | Cmd+click on a link | open an http(s) or mailto link under the pointer |
 | resize the window | the shell is resized with it |
 
-The shell is `$SHELL`, or `/bin/zsh`. `TERM=xterm-256color`, `COLORTERM=truecolor`.
+The shell is `$SHELL`, or `/bin/zsh`. `TERM=xterm-256color`, `COLORTERM=truecolor`; `LANG` and
+`LC_CTYPE` default to UTF-8 when unset so non-ASCII input and prompts work from a GUI launch.
 
 ## Config
 

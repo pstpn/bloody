@@ -19,6 +19,11 @@ All notable changes to bloody are documented here. The format follows
 - `--latency [rounds]` dev mode measuring key-to-frame latency (median ~3.7 ms on the build
   machine); `--shot link` and `--shot preedit` visual modes.
 
+### Fixed
+
+- Shells spawned from a GUI launch now get a UTF-8 locale (`LANG`/`LC_CTYPE` default when unset),
+  so Cyrillic and other non-ASCII input, zsh line editing and prompt redraws no longer break.
+
 ### Changed
 
 - Draw hoists search-match and hint cursors outside the row loop (O(rows + matches) instead of
